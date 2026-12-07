@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Command-line entry for the personal-finance skill. JSON in on stdin, JSON out on stdout.
+
+Commands:
+  setup-requests                         Sheets batchUpdate requests + header rows for a new Sheet
+  snapshot --date D --now ISO            INDmoney networth_snapshot JSON -> rows per tab
+  plan-writes --tab T --key K [--preserve a,b]
+                                         {"existing": [[...]], "rows": [{...}]} -> updates/appends
+On bad input: prints {"error": "..."} and exits with code 2.
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from finance_core.indmoney import (  # noqa: E402
+    account_rows_from_cards, card_statement_rows, liability_rows, networth_rows)
+from finance_core.schema import load_schema, setup_requests  # noqa: E402
+from finance_core.writes import plan_writes  # noqa: E402
+
+
+def _read_stdin() -> dict:
+    return json.loads(sys.stdin.read())
+
+
+def cmd_setup_requests(_args) -> dict:
+    return setup_requests(load_schema())
+
+
+def cmd_snapshot(args) -> dict:
+    payload = _read_stdin()
+    return {
+        "NetWorth_Snapshots": networth_rows(payload, args.date, args.now),
+        "Liability_Snapshots": liability_rows(payload, args.date, args.now),
+        "Card_Statements": card_statement_rows(payload, args.now),
+        "Accounts": account_rows_from_cards(payload, args.now),
+    }
+
+
+def cmd_plan_writes(args) -> dict:
+    data = _read_stdin()
+    preserve = tuple(p for p in (args.preserve or "").split(",") if p)
+    return plan_writes(args.tab, data["existing"], data["rows"], args.key, preserve)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("setup-requests").set_defaults(func=cmd_setup_requests)
+    snap = sub.add_parser("snapshot")
+    snap.add_argument("--date", required=True)
+    snap.add_argument("--now", required=True)
+    snap.set_defaults(func=cmd_snapshot)
+    plan = sub.add_parser("plan-writes")
+    plan.add_argument("--tab", required=True)
+    plan.add_argument("--key", required=True)
+    plan.add_argument("--preserve", default="")
+    plan.set_defaults(func=cmd_plan_writes)
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+    try:
+        result = args.func(args)
+    except (ValueError, KeyError, TypeError) as exc:  # json.JSONDecodeError is a ValueError
+        print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}))
+        return 2
+    print(json.dumps(result, ensure_ascii=False))
+    return 2 if isinstance(result, dict) and "error" in result else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

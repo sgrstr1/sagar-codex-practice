@@ -312,7 +312,7 @@ function changeChip(f) {
 }
 function cardFace(c, i) {
   const st = c.statement, u = c.utilization, [g1, g2] = CARD_FACES[i % CARD_FACES.length];
-  const pill = !st ? `<span class="pill">No open bill</span>` : st.overdue ? `<span class="pill late">Overdue ${-st.days_left} day${st.days_left === -1 ? "" : "s"}</span>`
+  const pill = !st ? `<span class="pill">${c.last ? `Last bill ${esc(formatINR(c.last.amount))} · due ${esc(c.last.due_date)}` : "No open bill"}</span>` : st.overdue ? `<span class="pill late">Overdue ${-st.days_left} day${st.days_left === -1 ? "" : "s"}</span>`
     : `<span class="pill">${esc(formatINR(st.amount_left))} due ${st.days_left === 0 ? "today" : `in ${st.days_left} day${st.days_left === 1 ? "" : "s"}`}</span>`;
   const label = u === null ? "Add the credit limit to see how much is used" : `${(u * 100).toFixed(0)}% of ${formatINR(c.limit)} limit used`;
   return `<div class="cc" style="background:linear-gradient(135deg,${g1},${g2})"><div class="cr"><div><div style="font-weight:700">${esc(c.name)}</div><div class="num">•••• ${esc(c.last4 || "")}</div></div><div class="chipgfx"></div></div>
@@ -424,7 +424,7 @@ function txnItem(t, i) {
   const credit = String(t.direction).toLowerCase() === "credit", ignored = t.status === "ignored";
   const what = t.status === "review" ? '<span class="chip dim">not sorted</span>' : ignored ? '<span class="chip dim">ignored</span>' : esc(t.category);
   return `<div class="item"${ignored ? ' style="opacity:.55"' : ""}>${iconTile(categoryIcon(t.category), SERIES[i % SERIES.length])}<div><b>${esc(t.merchant || t.payee_key || "Unknown")}</b>
-    <div class="mute">${esc(dmy(t.txn_date))} · ${esc(accountName(t.account_id))} · ${what}${t.notes && !suggestion(t) ? ` · ${esc(t.notes)}` : ""}</div></div>
+    <div class="mute">${esc(dmy(t.txn_date))} · ${esc(accountName(t.account_id))} · ${what}${t.source === "statement" ? ' <span class="chip dim">statement</span>' : ""}${t.notes && !suggestion(t) ? ` · ${esc(t.notes)}` : ""}</div></div>
     <div class="amt${credit ? "" : ""}"${credit ? ` style="color:${SERIES[0]}"` : ""}>${credit ? "+" : ""}${esc(formatINR(num(t.amount)))}</div>
     <div class="row"><button type="button" data-act="edit-txn" data-id="${esc(t.txn_id)}">Edit</button>${ignored
       ? `<button type="button" data-act="restore" data-id="${esc(t.txn_id)}">Restore</button>` : `<button type="button" data-act="ignore" data-id="${esc(t.txn_id)}">Ignore</button>`}</div></div>`;

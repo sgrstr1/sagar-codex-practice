@@ -277,3 +277,21 @@ test("smoke: budgets dialog handles a category name with quotes", async () => {
   assert.equal(up.input.values[0][CATS[0].indexOf("monthly_budget")], 3000);
   await page.close();
 });
+
+test("smoke: last bill on card face and statement tag on transactions", async () => {
+  const stmtHeader = [...TXNS[0].slice(0, -1), "statement_ref", "updated_at"];
+  const fix = {
+    ...FIX,
+    Card_Statements: [...STATEMENTS, ["cs_b_old", "card_b", "2026-11", "5000", "", "2026-11-08", "", "", "history", "", "", "", "t"]],
+    Transactions: [stmtHeader, ...TXNS.slice(1).map((r) => [...r.slice(0, -1), "", r.at(-1)]),
+      ["s1", "2026-12-06", "99", "debit", "card_t", "STMT LINE", "Shopping", "statement", "stmt:x", "ignored", "", "stmt line", "", "cs_x", "t"]],
+  };
+  const { page, errors } = await open({ fix, hash: "#cards" });
+  assert.match(await page.textContent("#cards"), /Last bill ₹5,000 · due 2026-11-08/);
+  await page.goto(page.url().replace(/#.*/, "#spending"));
+  await page.waitForSelector("[data-ready]");
+  const item = await page.$$eval("main .item", (els) => els.map((e) => e.textContent).find((t) => /STMT LINE/.test(t)));
+  assert.match(item, /statement/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

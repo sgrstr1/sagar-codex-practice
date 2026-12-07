@@ -207,3 +207,12 @@ test("manualAssets: latest value per asset, kept out of INDmoney snapshot views"
   const auto = rows(nw).filter((r) => r.source !== "manual");
   assert.equal(latestSnapshot(auto).date, "2026-12-07");
 });
+
+test("cardView exposes last statement of any status", () => {
+  const v = cardView([{ account_id: "c1", type: "card", active: "yes" }],
+    [{ card_id: "c1", statement_id: "s1", statement_amount: "500", due_date: "2026-10-08", status: "history" },
+     { card_id: "c1", statement_id: "s2", statement_amount: "700", due_date: "2026-11-08", status: "history" }], [], "2026-12-07");
+  assert.equal(v[0].statement, null);
+  assert.deepEqual(v[0].last, { statement_id: "s2", amount: 700, due_date: "2026-11-08", status: "history" });
+  assert.equal(cardView([{ account_id: "c2", type: "card", active: "yes" }], [], [], "2026-12-07")[0].last, null);
+});

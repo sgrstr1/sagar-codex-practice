@@ -123,9 +123,13 @@ export function cardView(accounts, statements, liRows, today) {
       const open = (statements || [])
         .filter((s) => s.card_id === a.account_id && OPEN.has(String(s.status).toLowerCase()))
         .sort((x, y) => (y.due_date > x.due_date ? 1 : -1));
+      const mine = (statements || []).filter((s) => s.card_id === a.account_id && s.due_date)
+        .sort((x, y) => (y.due_date > x.due_date ? 1 : -1));
+      const lastBill = mine.length ? { statement_id: mine[0].statement_id, amount: num(mine[0].statement_amount),
+        due_date: mine[0].due_date, status: mine[0].status } : null;
       return {
         account_id: a.account_id, name: a.name, last4: a.last4, outstanding, limit, utilization,
-        statement: open.length ? openStatementView(open[0], today) : null,
+        statement: open.length ? openStatementView(open[0], today) : null, last: lastBill,
       };
     });
 }

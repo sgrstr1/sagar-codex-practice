@@ -3,7 +3,8 @@ import json
 from pathlib import Path
 
 DEFAULT_SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schema" / "sheet_schema.json"
-ID_EXCEPTIONS = ("key", "category")  # tabs whose natural key is not an *_id column
+ID_EXCEPTIONS = ("key", "category")
+TIMEZONE = "Asia/Kolkata"  # new spreadsheets default to GMT; dates in the Sheet are IST  # tabs whose natural key is not an *_id column
 
 
 def load_schema(path: str | None = None) -> dict[str, list[str]]:
@@ -37,6 +38,8 @@ def setup_requests(schema: dict[str, list[str]]) -> dict:
     tabs = list(schema)
     frozen = {"frozenRowCount": 1}
     batch = [{
+        "updateSpreadsheetProperties": {"properties": {"timeZone": TIMEZONE}, "fields": "timeZone"},
+    }, {
         "updateSheetProperties": {
             "properties": {"sheetId": 0, "title": tabs[0], "gridProperties": frozen},
             "fields": "title,gridProperties.frozenRowCount",

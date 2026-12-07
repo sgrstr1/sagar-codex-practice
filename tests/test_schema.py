@@ -24,6 +24,9 @@ def test_setup_requests_shape():
     schema = load_schema()
     out = setup_requests(schema)
     reqs = out["batch_update"]
+    assert reqs[0] == {"updateSpreadsheetProperties": {
+        "properties": {"timeZone": "Asia/Kolkata"}, "fields": "timeZone"}}
+    reqs = reqs[1:]
     first = reqs[0]["updateSheetProperties"]
     assert first["properties"]["sheetId"] == 0
     assert first["properties"]["title"] == "Config"

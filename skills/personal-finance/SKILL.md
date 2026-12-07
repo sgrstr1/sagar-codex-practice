@@ -38,18 +38,20 @@ Run from this skill's folder. JSON on stdin, JSON on stdout; on bad input it pri
 **Writing a tab** (used by every workflow):
 1. Google Sheets `get_values` with `range: "<Tab>!A:ZZ"`.
 2. `plan-writes` with `existing` = the returned values and `rows` = your row dicts.
-3. For each item in `updates`: `update_values` with its `range` and `values`.
+3. For each item in `updates`: `update_values` with its `range` and `values`, passing `null`
+   cells through unchanged (Sheets skips them, so the owner's values and formulas stay).
 4. If `append.values` is non-empty: `append_values` with `range` and `values`.
 5. Remember `stats` for the Sync_Log row.
 
-Keys and preserve lists per tab:
+Keys per tab. Leave `--preserve` out to use the tab's default (built into the helper), except
+where a step below says otherwise:
 
-| Tab | `--key` | `--preserve` |
+| Tab | `--key` | Default preserve (owner-owned columns a re-run never overwrites) |
 |---|---|---|
 | Accounts | `account_id` | `credit_limit,statement_day,due_day,annual_fee,fee_waiver_spend,reward_type,active` |
 | NetWorth_Snapshots | `snapshot_id` | none |
 | Liability_Snapshots | `snapshot_id` | none |
-| Card_Statements | `statement_id` | `status,paid_amount,paid_date,payment_refs,calendar_event_id,todoist_task_id` |
+| Card_Statements | `statement_id` | `statement_amount,min_due,due_date,status,paid_amount,paid_date,payment_refs,calendar_event_id,todoist_task_id` |
 | Sync_Log | `run_id` | none |
 
 Sheet rows read back with `get_values` come as a header row plus value rows. Turn them into row
@@ -87,6 +89,9 @@ Google Drive `search_files` with `query: "title = 'Personal Finance (Master)' an
    - Change vs the previous `snapshot_date` in NetWorth_Snapshots (sum `current_value`).
    - Check: sum of today's NetWorth_Snapshots `current_value` must equal `total_current_value`
      (allow ₹1 rounding). Show both numbers; if they differ, say so and do not hide it.
+   - Asset classes present in the previous snapshot but missing today: list them. INDmoney
+     sometimes omits a class (e.g. US stocks) in one response; a drop caused by that is not real.
+     Offer to re-run later the same day (rows update in place).
    - Notes from INDmoney `data_notes` that change how to read a number (e.g. Indian stock invested
      value only covers INDmoney holdings).
 6. Write one Sync_Log row (`run_id` = `run_<now>`, `actor` "skill", `workflow` "monthly",
@@ -106,8 +111,9 @@ Google Drive `search_files` with `query: "title = 'Personal Finance (Master)' an
    - Due within 14 days and `todoist_task_id` empty: Todoist `add-tasks` with one task
      `{"content": "Pay <card name> ₹<amount left>", "dueString": "<due_date>", "priority": "p1"}`.
    - Write the returned event id / task id back: set them on the row dict and write
-     Card_Statements with `--preserve status,paid_amount,paid_date,payment_refs` (ids left out of
-     preserve so they are saved).
+     Card_Statements with
+     `--preserve statement_amount,min_due,due_date,status,paid_amount,paid_date,payment_refs`
+     (the two id columns are left out so they are saved).
 4. Summary: table of open dues (card, amount left, due date, days left, reminder status).
 5. Sync_Log row with `workflow` "dues".
 
@@ -124,7 +130,9 @@ Google Drive `search_files` with `query: "title = 'Personal Finance (Master)' an
    `{"source_ref": <message id>, "last4": <last 4 digits of the card if shown, else "">,
    "issuer": <bank name keyword>, "amount": <number>, "paid_date": "YYYY-MM-DD"}`.
    One payment often produces two emails (the paying bank's bill-pay alert and the card bank's
-   "payment received"). Include both; `match-payments` counts a payment once per date + amount.
+   "payment received"), sometimes a day or two apart. Include both; `match-payments` counts
+   them once (same card, same amount, dates within 2 days) and never reuses a payment already
+   recorded on another statement of the card.
 5. `match-payments --today <today>` with `statements` = open Card_Statements rows,
    `accounts` = Accounts rows, `payments` = your list.
 6. Also compare with a fresh INDmoney `networth_snapshot`: a card whose `total_due` is now 0 while
@@ -133,7 +141,7 @@ Google Drive `search_files` with `query: "title = 'Personal Finance (Master)' an
    and a link to each evidence email (`viewUrl` from Gmail). Ask the owner which to apply.
 8. For confirmed proposals only: set `status` = `new_status`, `paid_amount`, `paid_date`,
    `payment_refs`, `updated_at` on the row dict and write Card_Statements with
-   `--preserve calendar_event_id,todoist_task_id`.
+   `--preserve statement_amount,min_due,due_date,calendar_event_id,todoist_task_id`.
 9. If a card is confirmed paid and has a Todoist task, offer to complete it.
 
 ## What this skill does not do yet

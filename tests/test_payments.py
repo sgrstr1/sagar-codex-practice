@@ -97,3 +97,61 @@ def test_indmoney_zero_due_hint(snapshot_payload):
         {"name": "Alpha •• 1111", "card_variant": "Alpha", "total_due": 0}]}}
     assert indmoney_zero_due_hints(stmts, fresh) == [stmts[0]["statement_id"]]
     assert indmoney_zero_due_hints(stmts, snapshot_payload) == []
+
+
+def _two_month(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    nov, = _alpha(snapshot_payload)
+    nov = dict(nov, statement_id="cs_nov", due_month="2026-11", due_date="2026-11-20",
+               statement_amount="30000", status="paid", paid_amount="30000",
+               paid_date="2026-11-15", payment_refs="2026-11-15:30000.00")
+    dec = dict(nov, statement_id="cs_dec", due_month="2026-12", due_date="2026-12-20",
+               statement_amount="25000", status="due", paid_amount="", paid_date="", payment_refs="")
+    return accounts, nov, dec
+
+
+def test_previous_month_payment_not_reused(snapshot_payload):
+    accounts, nov, dec = _two_month(snapshot_payload)
+    pays = [_pay("m1", 30000, paid_date="2026-11-15")]
+    assert match_payments([nov, dec], accounts, pays, "2026-12-07") == []
+
+
+def test_payment_before_previous_due_date_not_claimed(snapshot_payload):
+    # Nov statement not yet recorded as paid in the Sheet, but the Dec window starts after Nov's due date.
+    accounts, nov, dec = _two_month(snapshot_payload)
+    nov.update(status="due", paid_amount="", paid_date="", payment_refs="")
+    pays = [_pay("m1", 30000, paid_date="2026-11-15")]
+    out = match_payments([nov, dec], accounts, pays, "2026-12-07")
+    assert [p["statement_id"] for p in out] == ["cs_nov"]
+
+
+def test_two_emails_a_day_apart_counted_once(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    pays = [_pay("alert", 2000, paid_date="2027-01-02"), _pay("receipt", 2000, paid_date="2027-01-03")]
+    out = match_payments(_alpha(snapshot_payload), accounts, pays, TODAY)
+    assert out[0]["paid_amount"] == 2000
+    assert out[0]["evidence"] == ["alert", "receipt"]
+
+
+def test_recorded_payment_with_later_dated_receipt_ignored(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    stmts = _alpha(snapshot_payload)
+    stmts[0].update({"status": "partial", "paid_amount": "2000", "payment_refs": "2027-01-02:2000.00"})
+    assert match_payments(stmts, accounts, [_pay("receipt", 2000, paid_date="2027-01-03")], TODAY) == []
+
+
+def test_currency_formatted_amounts_parsed(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    stmts = _alpha(snapshot_payload)
+    stmts[0]["statement_amount"] = "₹5,000.00"
+    out = match_payments(stmts, accounts, [_pay("m1", "₹2,000.00")], TODAY)
+    assert (out[0]["statement_amount"], out[0]["paid_amount"], out[0]["new_status"]) == (5000, 2000, "partial")
+
+
+def test_unreadable_amount_raises(snapshot_payload):
+    import pytest
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    stmts = _alpha(snapshot_payload)
+    stmts[0]["statement_amount"] = "see bank app"
+    with pytest.raises(ValueError):
+        match_payments(stmts, accounts, [_pay("m1", 2000)], TODAY)

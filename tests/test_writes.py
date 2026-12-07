@@ -31,7 +31,7 @@ def test_rows_follow_sheet_header_order():
     header = list(reversed(HEADER)) + ["my_note"]
     existing = [header, ["t0", "old", "5", "a", "keep"]]
     out = plan_writes("T", existing, [ROWS[0]], "k_id")
-    assert out["updates"] == [{"range": "T!A2", "values": [["t1", "x", 1, "a", "keep"]]}]
+    assert out["updates"] == [{"range": "T!A2", "values": [["t1", "x", 1, "a", None]]}]
 
 
 def test_preserve_keeps_owner_values():
@@ -40,7 +40,7 @@ def test_preserve_keeps_owner_values():
     new = [{"statement_id": "s1", "status": "due", "calendar_event_id": "", "updated_at": "t1"}]
     out = plan_writes("Card_Statements", existing, new, "statement_id",
                       preserve=("status", "calendar_event_id"))
-    assert out["updates"][0]["values"] == [["s1", "paid", "evt1", "t1"]]
+    assert out["updates"][0]["values"] == [["s1", None, None, "t1"]]
 
 
 def test_short_existing_row_padded():
@@ -48,3 +48,22 @@ def test_short_existing_row_padded():
     existing = [HEADER, ["a", "1"]]
     out = plan_writes("T", existing, [ROWS[0]], "k_id")
     assert out["updates"][0]["values"] == [["a", 1, "x", "t1"]]
+
+
+def test_kept_columns_emitted_as_null_so_formulas_survive():
+    # get_values returns computed values; writing them back would freeze owner formulas.
+    header = HEADER + ["amount_left"]
+    existing = [header, ["a", "1", "x", "t0", "=B2-1"]]
+    out = plan_writes("T", existing, [{"k_id": "a", "amount": 5, "updated_at": "t1"}], "k_id")
+    assert out["updates"][0]["values"] == [["a", 5, None, "t1", None]]
+
+
+def test_default_preserve_for_card_statements():
+    from finance_core.writes import DEFAULT_PRESERVE
+    assert {"statement_amount", "due_date", "status", "paid_amount", "paid_date",
+            "payment_refs", "calendar_event_id", "todoist_task_id"} <= set(DEFAULT_PRESERVE["Card_Statements"])
+    header = ["statement_id", "statement_amount", "status", "updated_at"]
+    existing = [header, ["s1", "10000", "partial", "t0"]]
+    new = [{"statement_id": "s1", "statement_amount": 4000, "status": "due", "updated_at": "t1"}]
+    out = plan_writes("Card_Statements", existing, new, "statement_id")
+    assert out["updates"][0]["values"] == [["s1", None, None, "t1"]]

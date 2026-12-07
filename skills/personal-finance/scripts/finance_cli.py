@@ -43,7 +43,7 @@ def cmd_snapshot(args) -> dict:
 
 def cmd_plan_writes(args) -> dict:
     data = _read_stdin()
-    preserve = tuple(p for p in (args.preserve or "").split(",") if p)
+    preserve = None if args.preserve is None else tuple(p for p in args.preserve.split(",") if p)
     return plan_writes(args.tab, data["existing"], data["rows"], args.key, preserve)
 
 
@@ -63,7 +63,8 @@ def build_parser() -> argparse.ArgumentParser:
     plan = sub.add_parser("plan-writes")
     plan.add_argument("--tab", required=True)
     plan.add_argument("--key", required=True)
-    plan.add_argument("--preserve", default="")
+    plan.add_argument("--preserve", default=None,
+                      help="comma list; omit for the tab's default; pass '' to preserve nothing")
     plan.set_defaults(func=cmd_plan_writes)
     match = sub.add_parser("match-payments")
     match.add_argument("--today", required=True)

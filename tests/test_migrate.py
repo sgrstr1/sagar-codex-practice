@@ -52,7 +52,7 @@ def test_seeds_new_payee_rules_tab():
     del current["Payee_Rules"]
     out = migrate_requests(schema, current, SEEDS, NOW)
     app = [a for a in out["seed_appends"] if a["range"] == "Payee_Rules!A1"][0]
-    assert len(app["values"]) == 31
+    assert len(app["values"]) == 32
     first = app["values"][0]
     assert first[0].startswith("rule_") and first[4:] == ["seed", "yes", NOW]
 

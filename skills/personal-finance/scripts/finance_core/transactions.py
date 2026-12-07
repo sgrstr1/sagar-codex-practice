@@ -26,6 +26,10 @@ KIND_CATEGORY = {
 MASK = re.compile(r"^[*xX]+(?=\d)")
 
 
+UPI_HANDLE = re.compile(r"@[a-z][a-z0-9.]*")
+SHORT_PATTERN = 5  # characters
+
+
 def payee_key(channel: str, payee_raw: str) -> str:
     """UPI '*******1234@YBL' / 'XXXX1234@ybl' -> '1234@ybl'; merchants lower-cased, spaces collapsed."""
     text = " ".join(str(payee_raw or "").split())
@@ -59,12 +63,21 @@ def _match_rule(rules: list[dict], key: str, names: list[str]) -> dict | None:
             return rule
     contains = sorted((r for r in active if r.get("match_type") == "contains"),
                       key=lambda r: len(str(r.get("pattern", ""))), reverse=True)
-    haystack = " | ".join(n.lower() for n in names if n)
+    # A UPI handle names the payment gateway, not the payee ("…@rxairtel" is Razorpay), so it is not searched.
+    haystack = UPI_HANDLE.sub(" ", " | ".join(n.lower() for n in names if n))
     for rule in contains:
         pattern = " ".join(str(rule.get("pattern", "")).split()).lower()
-        if pattern and pattern in haystack:
+        if pattern and re.search(_contains_regex(pattern), haystack):
             return rule
     return None
+
+
+def _contains_regex(pattern: str) -> str:
+    """Short patterns ('CRED', 'GAS', 'OLA') must start a word, or they hit INDCREDIT, VEGAS, COLA.
+    Longer ones match anywhere, because card descriptors glue words together ('AIRTELGurgaon')."""
+    if len(pattern) >= SHORT_PATTERN:
+        return re.escape(pattern)
+    return r"(?<![a-z0-9])" + re.escape(pattern)
 
 
 def build_transactions(alerts: list[dict], hints: list[dict], accounts: list[dict], rules: list[dict],

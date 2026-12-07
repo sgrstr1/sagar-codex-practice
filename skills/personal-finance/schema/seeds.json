@@ -163,6 +163,11 @@
   ],
   [
    "contains",
+   "GASCYLINDER",
+   "Utilities"
+  ],
+  [
+   "contains",
    "GAS",
    "Utilities"
   ],

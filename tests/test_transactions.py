@@ -2,7 +2,7 @@
 import pytest
 
 from finance_core.ids import stable_id
-from finance_core.transactions import build_transactions, payee_key, sort_payee
+from finance_core.transactions import _match_rule, build_transactions, payee_key, sort_payee
 
 NOW = "2026-12-07T10:00:00+05:30"
 ACCOUNTS = [{"account_id": "card_t", "type": "card", "issuer": "Testbank", "last4": "1111"}]
@@ -133,3 +133,31 @@ def test_duplicate_of_existing_row_ignored():
     out = build([alert("m1"), alert("m2", sent="2026-12-03T10:03:00+05:30")], existing=[first])
     assert out["rows"][0] == first
     assert out["rows"][1]["status"] == "ignored" and out["rows"][1]["notes"] == f"duplicate of {first['txn_id']}"
+
+
+def _rule(pattern, category="X"):
+    return {"rule_id": f"rule_{pattern}", "match_type": "contains", "pattern": pattern, "category": category, "active": "yes"}
+
+
+def test_contains_rule_ignores_upi_handles():
+    rules = [_rule("AIRTEL", "Utilities")]
+    assert _match_rule(rules, "", ["UPI-AUTOPAY-PAISABAZAARMARK306394.RZPREC@RXAIRTEL-MANDATE"]) is None
+    assert _match_rule(rules, "", ["AIRTELGurgaon"])["category"] == "Utilities"
+    assert _match_rule(rules, "", ["WWW AIRTEL IN SINEW DELHI"])["category"] == "Utilities"
+
+
+def test_short_contains_rule_must_start_a_word():
+    rules = [_rule("CRED", "Card bill payment"), _rule("GAS", "Utilities")]
+    assert _match_rule(rules, "", ["ACH D- RAZORPAYSOFTWAREPRIV-INDCREDITXTJ"]) is None
+    assert _match_rule(rules, "", ["VEGAS MALL"]) is None
+    assert _match_rule(rules, "", ["UPI-ROHAN-PAID VIA CRED"])["category"] == "Card bill payment"
+    assert _match_rule(rules, "", ["UPI-CRED CLUB-CRED.CLUB@AXISB"])["category"] == "Card bill payment"
+    assert _match_rule(rules, "", ["BHARAT GAS AGENCY"])["category"] == "Utilities"
+
+
+def test_gas_cylinder_seed_rule_covers_payzapp_bookings():
+    import json
+    from pathlib import Path
+    seeds = json.loads((Path(__file__).parents[1] / "skills/personal-finance/schema/seeds.json").read_text(encoding="utf-8"))
+    rules = [_rule(p, c) for t, p, c in seeds["Payee_Rules"] if t == "contains"]
+    assert _match_rule(rules, "", ["PZGASCYLINDERMUMBAI"])["category"] == "Utilities"

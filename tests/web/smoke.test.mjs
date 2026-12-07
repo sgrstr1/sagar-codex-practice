@@ -148,3 +148,23 @@ test("smoke: no horizontal scroll at 400px", async () => {
     await page.close();
   }
 });
+
+test("smoke: create reminders runs once even if clicked twice during a refresh", async () => {
+  const { page } = await open({ hash: "#bills" });
+  await page.evaluate(() => {
+    const btn = document.querySelector('[data-act="remind"][data-id="bill_rent"]');
+    btn.click();
+    window.dispatchEvent(new HashChangeEvent("hashchange")); // re-render mid-flight
+    document.querySelector('[data-act="remind"][data-id="bill_rent"]')?.click();
+  });
+  await page.waitForFunction(() => window.__calls.some((c) => c.tool === "update_values"));
+  const c = await calls(page);
+  assert.equal(c.filter((x) => x.tool === "create_event").length, 1);
+  assert.equal(c.filter((x) => x.tool === "add-tasks").length, 1);
+  const up = c.find((x) => x.tool === "update_values");
+  const h = BILLS[0];
+  assert.equal(up.input.values[0][h.indexOf("calendar_event_id")], "evt_1");
+  assert.equal(up.input.values[0][h.indexOf("todoist_task_id")], "task_1");
+  assert.equal(up.input.values[0][h.indexOf("name")], null);
+  await page.close();
+});

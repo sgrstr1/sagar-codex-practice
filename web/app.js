@@ -126,7 +126,7 @@ function chooseConflict(header, stored, changes) {
     <div class="scroll"><table><thead><tr><th>Column</th><th>In the Sheet</th><th>Yours</th></tr></thead><tbody>
     ${cols.map((c) => `<tr><td>${esc(c)}</td><td>${esc(stored[c])}</td><td>${esc(changes[c])}</td></tr>`).join("")}</tbody></table></div>
     <div class="row"><button value="sheet">Keep Sheet</button><button value="mine" class="primary">Use mine</button></div>`;
-  return new Promise((res) => { $("conflict").addEventListener("close", () => res($("conflict").returnValue || "sheet"), { once: true }); $("conflict").showModal(); });
+  return new Promise((res) => { $("conflict").addEventListener("close", () => res($("conflict").returnValue || "sheet"), { once: true }); $("conflict").returnValue = ""; $("conflict").showModal(); });
 }
 async function saveRow(tab, row, changes) {
   const header = S.tabs[tab].header;
@@ -147,7 +147,11 @@ async function appendRow(tab, header, obj) {
   await mcp.invalidate(SHEETS);
   logRun(`add:${tab}`, obj[header[0]]);
 }
+const inflight = new Set(); // survives re-renders, so a refreshed button can't start a write twice
 async function run(btn, label, fn) {
+  const key = btn ? `${btn.dataset.act}:${btn.dataset.id || ""}` : "";
+  if (inflight.has(key)) return;
+  inflight.add(key);
   if (btn) btn.disabled = true;
   say(label);
   try { const ok = await fn(); if (ok !== false) say("Saved to the Sheet."); }
@@ -155,7 +159,7 @@ async function run(btn, label, fn) {
     const ambiguous = ["server_unavailable", "upstream_error", "cancelled"].includes(e?.code);
     say(ambiguous ? "No answer from the connector: the change may or may not be saved. Refreshing so you can check." : errText(e || {}));
     if (ambiguous) mcp.invalidate(SHEETS).catch(() => {});
-  } finally { if (btn) btn.disabled = false; }
+  } finally { inflight.delete(key); if (btn) btn.disabled = false; }
 }
 
 // ---- Forms (one dialog) ----

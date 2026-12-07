@@ -84,12 +84,12 @@ stable `id` column and an `updated_at` column. Dates are ISO `YYYY-MM-DD`, amoun
 | Tab | Grain (one row per) | Key columns |
 |---|---|---|
 | `Config` | setting | key, value (tax_regime, target allocation %, timezone, Drive folder id) |
-| `Accounts` | bank account / credit card / loan | account_id, type (bank/card/loan), name, issuer, last4, credit_limit, statement_day, due_day, annual_fee, fee_waiver_spend, reward_type, active |
-| `NetWorth_Snapshots` | snapshot date × asset class | snapshot_date, asset_class, invested, current_value, source (indmoney/manual) |
-| `Liability_Snapshots` | snapshot date × liability | snapshot_date, account_id, outstanding, emi, source |
+| `Accounts` | bank account / credit card / loan | account_id, type (bank/card/loan), name, issuer, last4, indmoney_name, credit_limit, statement_day, due_day, annual_fee, fee_waiver_spend, reward_type, active |
+| `NetWorth_Snapshots` | snapshot date × asset class | snapshot_id, snapshot_date, asset_class, invested, current_value, source (indmoney/manual) |
+| `Liability_Snapshots` | snapshot date × liability | snapshot_id, snapshot_date, account_id, kind, name, outstanding, emi, source |
 | `Transactions` | transaction | txn_id, txn_date, amount, direction (debit/credit), account_id, merchant, category, source (gmail/manual), source_ref (Gmail message id), status (auto/confirmed/ignored), notes |
 | `Categories` | category | category, group (needs/wants/savings), monthly_budget |
-| `Card_Statements` | card × statement month | card_id, statement_month, statement_amount, min_due, due_date, paid_amount, paid_date, status (due/paid/partial/overdue), calendar_event_id, todoist_task_id |
+| `Card_Statements` | card × statement month | statement_id, card_id, due_month, statement_amount, min_due, due_date, paid_amount, paid_date, status (due/paid/partial/overdue), calendar_event_id, todoist_task_id |
 | `Bills` | recurring obligation | bill_id, name, amount, frequency, due_day, account_id, calendar_event_id, todoist_task_id, active |
 | `Tax_Rules` | rule per FY | fy, regime, item, section_ref, annual_limit, source_url, verified_on |
 | `Tax_Tracker` | planned/actual item per FY | fy, item, planned, actual, proof_drive_link, status |

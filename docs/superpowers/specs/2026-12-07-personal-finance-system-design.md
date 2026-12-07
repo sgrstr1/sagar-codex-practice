@@ -1,7 +1,7 @@
 # Personal Finance System — Design
 
 Date: 2026-12-07
-Status: Draft, awaiting owner approval
+Status: Approved by owner 2026-12-07
 
 ## 1. Intent
 
@@ -28,7 +28,7 @@ an edit in the sheet shows on the site. Credit cards are a first-class part of i
 **Non-goals (v1)**
 - Moving money: paying bills, placing orders, transfers. No connector can, and we won't try.
 - Investment advice. The system flags drift and concentration; it does not say what to buy or sell.
-- Family portfolios (see open question Q1).
+- Family portfolios: owner only (decided Q1).
 - Excel file sync. The Sheet can be downloaded as .xlsx at any time.
 
 **Anti-goals (failure even if it "works")**
@@ -115,7 +115,7 @@ Rules the skill follows:
 - Never write a transaction as `confirmed` without the owner seeing it.
 - Show numbers with their source (INDmoney call or Sheet tab/row).
 - Tax limits come from `Tax_Rules`; if `verified_on` is older than the current FY, re-verify from official sources first.
-- INDmoney `save_analysis` is used only if the owner opts in (see Q2).
+- Never call INDmoney `save_analysis` (owner decided: off).
 
 ## 8. Website
 
@@ -172,10 +172,10 @@ Each phase is usable on its own.
 - Creating the spreadsheet: via Google Drive `create_file` (Sheets MIME type) if the Sheets
   connector has no create tool.
 
-## 11. Open questions for the owner
+## 11. Owner decisions
 
-- **Q1. Family**: include family members' INDmoney portfolios in net worth, or only yours?
-- **Q2. INDmoney write-back**: allow Claude to save its analyses into your INDmoney app (`save_analysis`)? Default in this design: off.
+- **Q1. Family**: only the owner's portfolio. No family members.
+- **Q2. INDmoney write-back**: off. The skill and site never call `save_analysis`.
 
 ## 12. Calls made by Claude (please check)
 

@@ -71,14 +71,14 @@ a{color:var(--a2)}
 .cc svg{flex:none}
 .ccw .row{margin-top:10px}
 .cats{display:grid;gap:12px}
-.cat{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:12px;align-items:center}
+.cat,.catu{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:12px;align-items:center}
 .ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none}
 .ic svg{width:20px;height:20px}
 .track{height:8px;border-radius:99px;background:var(--tile2);position:relative;margin-top:6px}
 .track i{position:absolute;inset:0 auto 0 0;border-radius:99px;max-width:100%}
 .track b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);opacity:.5}
-.cat .v{text-align:right;font-weight:700;white-space:nowrap;font-size:14px}
-.cat .v small{display:block;font-weight:500;color:var(--mute)}
+.cat .v,.catu .v{text-align:right;font-weight:700;white-space:nowrap;font-size:14px}
+.cat .v small,.catu .v small{display:block;font-weight:500;color:var(--mute)}
 .list{display:grid;margin-top:10px}
 .item{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
 .item .row{grid-column:2/-1;margin-top:0}
@@ -93,6 +93,7 @@ dialog{border:0;border-radius:var(--r);padding:24px;width:min(520px,94vw);backgr
 dialog::backdrop{background:rgb(0 0 0/.6);backdrop-filter:blur(4px)}
 dialog h2{font-size:20px;margin-bottom:12px}
 label{display:block;margin:0 0 14px;font-size:14px;font-weight:600;color:var(--mute)}
+label.check{display:flex;gap:10px;align-items:center;color:var(--ink);min-height:44px}label.check input{width:22px;min-height:22px;height:22px;margin:0;accent-color:var(--a1)}
 label input,label select{margin-top:4px;font-weight:400;color:var(--ink)}
 #msg{min-height:1.5em;margin:10px 0 0}
 #msg:empty{margin:0}
@@ -112,7 +113,7 @@ th.n,td.n{text-align:right;white-space:nowrap}
   <div class="top"><div><div class="sub"><span id="sync">Connecting to your Sheet and INDmoney…</span><button id="refresh" type="button">Refresh</button></div>
   <h1 id="title">Personal finance</h1></div></div>
   <nav aria-label="Sections">
-    <a href="#overview">Overview</a><a href="#net-worth">Net worth</a><a href="#cards">Credit cards</a><a href="#bills">Bills</a><a href="#options">Sheet and targets</a>
+    <a href="#overview">Overview</a><a href="#spending">Spending</a><a href="#net-worth">Net worth</a><a href="#cards">Credit cards</a><a href="#bills">Bills</a><a href="#options">Sheet and targets</a>
   </nav>
   <p id="msg" role="status" aria-live="polite" class="note"></p>
 </header>

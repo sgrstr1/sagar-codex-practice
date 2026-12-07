@@ -4,19 +4,23 @@ import {
   num, formatINR, rowsToObjects, todayLocal, latestSnapshot, netWorthSeries, cardView, upcomingDues,
   planRowUpdate, newRow, markPaidChanges, ACCOUNT_EDITABLE, billEventInput, billTaskInput, makeId, manualAssets,
 } from "./core.js";
-import { categoryIcon } from "./spending.js";
+import { categoryIcon, monthOf, monthSpending, toSortQueue, samePayeeReview, suggestBudget } from "./spending.js";
 
 {
-const TABS = ["Config", "Accounts", "NetWorth_Snapshots", "Liability_Snapshots", "Card_Statements", "Bills"];
+const CORE_TABS = ["Config", "Accounts", "NetWorth_Snapshots", "Liability_Snapshots", "Card_Statements", "Bills"];
+const SPEND_TABS = ["Transactions", "Categories", "Payee_Rules"];
+const TABS = [...CORE_TABS, ...SPEND_TABS];
 const SHEETS = "Google Sheets", IND = "INDmoney";
 const DRIVE_QUERY = "title = 'Personal Finance (Master)' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false";
 const SYNC_LOG_HEADER = ["run_id", "run_at", "actor", "workflow", "rows_written", "status", "message", "updated_at"];
 const BILLS_HEADER = ["bill_id", "name", "amount", "frequency", "due_day", "account_id", "calendar_event_id", "todoist_task_id", "active", "updated_at"];
 const NW_HEADER = ["snapshot_id", "snapshot_date", "asset_class", "invested", "current_value", "source", "updated_at"];
+const TXN_HEADER = ["txn_id", "txn_date", "amount", "direction", "account_id", "merchant", "category", "source", "source_ref", "status", "notes", "payee_key", "rule_id", "updated_at"];
+const RULES_HEADER = ["rule_id", "match_type", "pattern", "category", "created_by", "active", "updated_at"];
 const DENIALS = new Set(["needs_reauth", "server_not_connected", "blocked_by_policy", "approval_required", "not_in_manifest", "selection_required", "not_granted", "capability_disabled"]);
-const VIEWS = ["overview", "net-worth", "cards", "bills", "options"];
+const VIEWS = ["overview", "spending", "net-worth", "cards", "bills", "options"];
 
-const S = { sheetId: null, sheetNote: "", choices: [], tabs: {}, tabAt: {}, tabErr: {}, ind: null, indAt: null, indErr: null, servers: null };
+const S = { month: null, txnFilter: "", sheetId: null, sheetNote: "", choices: [], tabs: {}, tabAt: {}, tabErr: {}, ind: null, indAt: null, indErr: null, servers: null };
 let mcp = null, db = null, uid = null, unwatch = [];
 const $ = (id) => document.getElementById(id);
 
@@ -51,7 +55,7 @@ function errHtml(e, at) {
   const btn = e.code === "approval_required" ? ` <button type="button" data-act="allow" data-server="${esc(e.server)}">Allow ${esc(e.server)}</button>` : "";
   return `<div class="err">${esc(errText(e))}${btn}</div>`;
 }
-const sheetErr = () => { const t = TABS.find((x) => S.tabErr[x]); return t ? errHtml({ ...S.tabErr[t], server: SHEETS }, S.tabAt[t]) : ""; };
+const sheetErr = (tabs = CORE_TABS) => { const t = tabs.find((x) => S.tabErr[x]); return t ? errHtml({ ...S.tabErr[t], server: SHEETS }, S.tabAt[t]) : ""; };
 
 // ---- Reading: watches keep the Sheet and INDmoney current while the page is open ----
 function onTab(tab) {
@@ -165,7 +169,9 @@ async function run(btn, label, fn) {
 
 // ---- Forms (one dialog) ----
 function openForm(title, fields, submit = "Save") {
-  $("dlgForm").innerHTML = `<h2>${esc(title)}</h2>${fields.map((f) => `<label>${esc(f.label)}${
+  $("dlgForm").innerHTML = `<h2>${esc(title)}</h2>${fields.map((f) => f.type === "note" ? `<p class="note">${esc(f.text)}</p>`
+    : f.type === "checkbox" ? `<label class="check"><input type="checkbox" name="${f.name}"${f.checked ? " checked" : ""}> ${esc(f.label)}</label>`
+    : `<label>${esc(f.label)}${
     f.options ? `<select name="${f.name}">${f.options.map((o) => `<option${o === f.value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`
     : `<input name="${f.name}" type="${f.type || "text"}" value="${esc(f.value ?? "")}"${f.type === "number" ? ` step="any" min="${f.min ?? 0}"` : ""}${f.max ? ` max="${f.max}"` : ""}${f.required ? " required" : ""}>`}</label>`).join("")}
     <div class="row"><button type="button" value="cancel" data-close>Cancel</button><button type="submit" class="primary">${esc(submit)}</button></div>`;
@@ -323,7 +329,7 @@ function viewOverview(f) {
     <div class="kpis"><div><span class="mute">Investments</span><b>${esc(f.assets === null ? "—" : formatINR(f.assets))}</b></div><div><span class="mute">You owe</span><b>${esc(f.liab === null ? "—" : formatINR(f.liab))}</b></div><div><span class="mute">Invested</span><b>${esc(f.invested === null || !Number.isFinite(f.invested) ? "—" : formatINR(f.invested))}</b></div></div>`, 8, "hero")}
   ${tile("Where it's invested", al.total ? `Share of ${esc(formatINR(al.total))} · ${esc(al.src)}` : "No snapshot yet",
     `<div class="ringrow"><svg id="donut" width="150" height="150" viewBox="0 0 150 150" role="img" aria-label="Allocation by asset type"></svg>${legend(al.items.map((i) => ({ label: i.asset_class, value: i.current_value })))}</div>`, 4)}
-  ${tile("Spending", "", `<div class="strip"><span class="mute">Spending appears after the first weekly run. Ask Claude for a “weekly spending check”.</span></div>`, 7, "spend")}
+  ${overviewSpending()}
   ${tile("Coming up", "Next 14 days", f.dues.length ? `<div class="tl">${f.dues.map(dueRow).join("")}</div>` : `<p class="note">${S.tabs.Card_Statements ? "Nothing due in the next 14 days." : "Waiting for the Sheet…"}</p>`, 5)}
   </div>`;
 }
@@ -376,6 +382,149 @@ function viewPickSheet() {
   <div class="row"><button type="button" data-act="change-sheet">Paste a Sheet link</button></div>`)}</div>`;
 }
 
+// ---- Spending (Phase 3) ----
+const monthLabel = (month) => { const [y, m] = month.split("-").map(Number); const d = new Date(y, m - 1, 1);
+  return d.toLocaleDateString("en-IN", y === Number(todayLocal().slice(0, 4)) ? { month: "long" } : { month: "long", year: "numeric" }); };
+const shiftMonth = (month, by) => { let [y, m] = month.split("-").map(Number); m += by; while (m < 1) { m += 12; y -= 1; } while (m > 12) { m -= 12; y += 1; } return `${y}-${String(m).padStart(2, "0")}`; };
+const spendData = (month) => ({ m: monthSpending(rows("Transactions"), rows("Categories"), month), queue: toSortQueue(rows("Transactions")) });
+const accountName = (id) => rows("Accounts").find((a) => a.account_id === id)?.name || id || "";
+const suggestion = (t) => (String(t.notes || "").match(/^suggested:\s*(.+)$/i) || [])[1]?.trim() || "";
+function spendTitle(m, queue) {
+  const parts = [`Spent ${formatINR(m.total)}${m.budget === null ? "" : ` of ${formatINR(m.budget)} budget`} in ${monthLabel(m.month)}`];
+  if (queue.length) parts.push(`${queue.length} to sort`);
+  return parts.join(" · ");
+}
+function budgetRing(m, size = 140) {
+  const r = size / 2 - 14, frac = m.budget ? m.total / m.budget : 0, over = m.budget !== null && m.total > m.budget;
+  const label = m.budget === null ? "No budget set" : `${Math.round(frac * 100)}% of budget used`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${esc(label)}"><g transform="translate(${size / 2} ${size / 2})"><circle r="${r}" fill="none" stroke="${C.tile2}" stroke-width="14"/>${ring(r, frac, over ? C.bad : SERIES[0], 14)}
+    <text text-anchor="middle" y="-4" font-size="22" font-weight="800" fill="${over ? C.bad : C.ink}">${m.budget === null ? "—" : `${Math.round(frac * 100)}%`}</text><text text-anchor="middle" y="16" font-size="12" fill="${C.mute}">${m.budget === null ? "no budget" : "of budget"}</text></g></svg>`;
+}
+function catRow(c, i) {
+  const col = c.over ? C.bad : SERIES[i % SERIES.length];
+  const max = Math.max(c.spent, c.budget || 0) || 1, f = Math.max(0, c.spent) / max;
+  return `<div class="cat${c.over ? " over" : ""}">${iconTile(categoryIcon(c.category), col)}<div><div style="font-weight:600;font-size:14px">${esc(c.category)}${c.over ? ' <span class="chip bad" style="padding:1px 7px;font-size:11px">over</span>' : ""}</div>
+    <div class="track"><i style="width:${(f * 100).toFixed(1)}%;background:${col}"></i>${c.budget ? `<b style="left:${Math.min(100, (c.budget / max) * 100).toFixed(1)}%"></b>` : ""}</div></div>
+    <div class="v${c.over ? " trouble" : ""}">${esc(formatINR(c.spent))}<small>${c.budget === null ? "no budget" : `of ${esc(formatINR(c.budget))}`}</small></div></div>`;
+}
+function sortStrip(queue, link) {
+  if (!queue.length) return `<div class="strip"><span class="mute">Nothing to sort. New payments arrive with the weekly run.</span></div>`;
+  const amount = queue.reduce((s, t) => s + (num(t.amount) || 0), 0);
+  return `<div class="strip"><span><b>${queue.length} to sort</b> <span class="mute">· ${esc(formatINR(amount))}</span></span>${link
+    ? `<a href="#spending" class="mute" style="font-weight:700;color:var(--ink)">Sort on the Spending tab →</a>` : `<button type="button" class="primary" data-act="sort" data-id="${esc(queue[0].txn_id)}">Sort now</button>`}</div>`;
+}
+function overviewSpending() {
+  if (!S.tabs.Transactions) return tile("Spending", "", `<div class="strip"><span class="mute">${S.tabErr.Transactions ? "Your Sheet has no Transactions tab yet. Ask Claude to “update my finance sheet”." : "Waiting for the Sheet…"}</span></div>`, 7);
+  if (!rows("Transactions").length) return tile("Spending", "", `<div class="strip"><span class="mute">Spending appears after the first weekly run. Ask Claude for a “weekly spending check”.</span></div>`, 7);
+  const { m, queue } = spendData(monthOf(todayLocal()));
+  return tile("Spent this month", `${esc(formatINR(m.total))}${m.budget === null ? "" : ` of ${esc(formatINR(m.budget))}`} · ${esc(monthLabel(m.month))}`,
+    `<div class="ringrow" style="align-items:flex-start">${budgetRing(m)}<div class="cats" style="flex:1;min-width:220px">${m.byCategory.slice(0, 4).map(catRow).join("") || '<p class="note">No sorted spending this month yet.</p>'}</div></div>${sortStrip(queue, true)}`, 7);
+}
+function txnItem(t, i) {
+  const credit = String(t.direction).toLowerCase() === "credit", ignored = t.status === "ignored";
+  const what = t.status === "review" ? '<span class="chip dim">not sorted</span>' : ignored ? '<span class="chip dim">ignored</span>' : esc(t.category);
+  return `<div class="item"${ignored ? ' style="opacity:.55"' : ""}>${iconTile(categoryIcon(t.category), SERIES[i % SERIES.length])}<div><b>${esc(t.merchant || t.payee_key || "Unknown")}</b>
+    <div class="mute">${esc(dmy(t.txn_date))} · ${esc(accountName(t.account_id))} · ${what}${t.notes && !suggestion(t) ? ` · ${esc(t.notes)}` : ""}</div></div>
+    <div class="amt${credit ? "" : ""}"${credit ? ` style="color:${SERIES[0]}"` : ""}>${credit ? "+" : ""}${esc(formatINR(num(t.amount)))}</div>
+    <div class="row"><button type="button" data-act="edit-txn" data-id="${esc(t.txn_id)}">Edit</button>${ignored
+      ? `<button type="button" data-act="restore" data-id="${esc(t.txn_id)}">Restore</button>` : `<button type="button" data-act="ignore" data-id="${esc(t.txn_id)}">Ignore</button>`}</div></div>`;
+}
+function viewSpending() {
+  if (!S.tabs.Transactions) return `<div class="grid">${tile("Spending", "", `<div class="err">${S.tabErr.Transactions ? "Your Sheet has no Transactions tab yet. Ask Claude to “update my finance sheet”, then press Refresh." : "Waiting for the Sheet…"}</div>`)}</div>`;
+  const month = S.month || monthOf(todayLocal());
+  const { m, queue } = spendData(month);
+  const list = rows("Transactions").filter((t) => monthOf(t.txn_date) === month && (!S.txnFilter || (S.txnFilter === "__review" ? t.status === "review" : t.category === S.txnFilter)))
+    .sort((a, b) => String(b.txn_date).localeCompare(String(a.txn_date)));
+  const cats = [...new Set(rows("Transactions").filter((t) => monthOf(t.txn_date) === month && t.category).map((t) => t.category))].sort();
+  return `${sheetErr(SPEND_TABS)}<div class="grid">
+  ${tile("", "", `<div class="row" style="margin:0 0 6px;align-items:center;justify-content:space-between"><button type="button" data-act="month" data-id="-1" aria-label="Previous month">‹</button><h2 style="margin:0">${esc(monthLabel(month))}</h2><button type="button" data-act="month" data-id="1" aria-label="Next month">›</button></div>
+    <div class="ringrow" style="justify-content:center">${budgetRing(m)}</div>
+    <div class="kpis"><div><span class="mute">Needs</span><b>${esc(formatINR(m.groups.needs))}</b></div><div><span class="mute">Wants</span><b>${esc(formatINR(m.groups.wants))}</b></div><div><span class="mute">Not sorted yet</span><b>${esc(formatINR(m.unsorted))}</b></div></div>
+    <div class="row"><button type="button" data-act="budgets">Set budgets</button><button type="button" data-act="add-txn">Add transaction</button></div>`, 5)}
+  ${tile("By category", "Spent = payments minus refunds. Ignored entries are left out.", `<div class="cats" style="margin-top:12px">${m.byCategory.map(catRow).join("")}
+    ${m.unsorted ? `<div class="catu">${iconTile("dots", C.mute)}<div><div style="font-weight:600;font-size:14px">Not sorted yet</div><div class="mute">Sort these below to place them</div></div><div class="v">${esc(formatINR(m.unsorted))}</div></div>` : ""}</div>
+    ${m.byCategory.length || m.unsorted ? "" : '<p class="note">No spending recorded for this month.</p>'}
+    ${m.notSpending.length ? `<p class="note" style="margin-top:16px">Not counted as spending: ${m.notSpending.map((n) => `${esc(n.category)} ${esc(formatINR(n.net))}`).join(" · ")}</p>` : ""}`, 7)}
+  ${tile("To sort", "All months, oldest first. Sorting a payee teaches the weekly run.", `${sortStrip(queue, false)}<div class="list">${queue.map((t, i) => `<div class="item">${iconTile("dots", SERIES[i % SERIES.length])}<div><b>${esc(t.merchant || t.payee_key)}</b>
+      <div class="mute">${esc(dmy(t.txn_date))} · ${esc(accountName(t.account_id))}${suggestion(t) ? ` · suggested ${esc(suggestion(t))}` : ""}</div></div><div class="amt">${esc(formatINR(num(t.amount)))}</div>
+      <div class="row"><button type="button" class="primary" data-act="sort" data-id="${esc(t.txn_id)}">Sort</button><button type="button" data-act="ignore" data-id="${esc(t.txn_id)}">Ignore</button></div></div>`).join("")}</div>`, 12)}
+  ${tile(`Transactions in ${monthLabel(month)}`, "", `<label style="margin-top:12px;max-width:320px">Show<select id="txnFilter"><option value="">All</option><option value="__review"${S.txnFilter === "__review" ? " selected" : ""}>Not sorted</option>${cats.map((c) => `<option${S.txnFilter === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+    <div class="list">${list.map(txnItem).join("")}</div>${list.length ? "" : '<p class="note">No transactions for this month.</p>'}`, 12)}
+  </div>`;
+}
+async function sortTxn(btn, id) {
+  const t = rows("Transactions").find((r) => r.txn_id === id);
+  if (!t || t.status !== "review") return say("That entry is already sorted. Refreshing.");
+  const names = rows("Categories").map((c) => c.category).filter(Boolean);
+  const sug = suggestion(t);
+  const v = await openForm(`Sort ${formatINR(num(t.amount))} to ${t.merchant || t.payee_key}`, [
+    { type: "note", text: `${dmy(t.txn_date)} · ${accountName(t.account_id)}${sug ? ` · suggested ${sug}` : ""}` },
+    { name: "category", label: "Category", options: names, value: names.includes(sug) ? sug : names[0] },
+    { name: "remember", label: `Remember this payee (${t.payee_key || "this payee"}) for next time`, type: "checkbox", checked: Boolean(t.payee_key) }], "Save");
+  if (!v) return;
+  const remember = Boolean(v.remember) && Boolean(t.payee_key);
+  const siblings = remember ? samePayeeReview(rows("Transactions"), t.payee_key, t.txn_id) : []; // captured before the Sheet re-reads
+  return run(btn, "Saving…", async () => {
+    const ruleId = remember ? makeId("rule", crypto.getRandomValues(new Uint8Array(6))) : "";
+    const changes = { category: v.category, status: "confirmed", rule_id: ruleId };
+    if (!(await saveRow("Transactions", t, changes))) return false;
+    if (remember) await appendRow("Payee_Rules", S.tabs.Payee_Rules?.header?.length ? S.tabs.Payee_Rules.header : RULES_HEADER,
+      { rule_id: ruleId, match_type: "payee", pattern: t.payee_key, category: v.category, created_by: "site", active: "yes" });
+    for (const [i, sib] of siblings.entries()) {
+      say(`Sorting ${i + 1} of ${siblings.length} more from this payee…`);
+      await saveRow("Transactions", sib, changes);
+    }
+  });
+}
+async function editTxn(btn, id) {
+  const t = rows("Transactions").find((r) => r.txn_id === id);
+  if (!t) return say("That entry moved. Refreshing.");
+  const names = ["", ...rows("Categories").map((c) => c.category).filter(Boolean)];
+  const rule = t.rule_id ? rows("Payee_Rules").find((r) => r.rule_id === t.rule_id) : null;
+  const v = await openForm(`Edit ${t.merchant || t.payee_key} · ${formatINR(num(t.amount))}`, [
+    { type: "note", text: `${dmy(t.txn_date)} · ${accountName(t.account_id)}` },
+    { name: "category", label: "Category (empty = not sorted)", options: names, value: t.category },
+    { name: "notes", label: "Notes", value: t.notes },
+    ...(t.status === "auto" && rule ? [{ name: "rule", label: `Also change the rule for this payee (${rule.pattern})?`, type: "checkbox" }] : [])]);
+  if (!v) return;
+  const changes = {};
+  if (v.category !== t.category) { changes.category = v.category; if (t.status !== "ignored") changes.status = v.category ? "confirmed" : "review"; }
+  if (v.notes !== t.notes) changes.notes = v.notes;
+  if (!Object.keys(changes).length) return say("Nothing changed.");
+  return run(btn, "Saving…", async () => {
+    if (!(await saveRow("Transactions", t, changes))) return false;
+    if (v.rule && rule && v.category && v.category !== rule.category) await saveRow("Payee_Rules", rule, { category: v.category });
+  });
+}
+async function addTxn(btn) {
+  const names = rows("Categories").map((c) => c.category).filter(Boolean);
+  const accounts = rows("Accounts");
+  const v = await openForm("Add a transaction", [
+    { name: "txn_date", label: "Date", type: "date", value: todayLocal(), required: true },
+    { name: "amount", label: "Amount (₹)", type: "number", min: 1, required: true },
+    { name: "direction", label: "Type", options: ["debit", "credit"], value: "debit" },
+    { name: "merchant", label: "Paid to (or from, for a refund)", required: true },
+    { name: "category", label: "Category", options: names, value: names[0] },
+    { name: "account", label: "Paid with", options: ["Cash", ...accounts.map((a) => a.name)], value: "Cash" }], "Add");
+  if (!v || !(num(v.amount) > 0)) return;
+  const acct = accounts.find((a) => a.name === v.account);
+  return run(btn, "Adding…", () => appendRow("Transactions", S.tabs.Transactions?.header?.length ? S.tabs.Transactions.header : TXN_HEADER, {
+    txn_id: makeId("txn", crypto.getRandomValues(new Uint8Array(6))), txn_date: v.txn_date, amount: num(v.amount), direction: v.direction,
+    account_id: acct ? acct.account_id : "cash", merchant: v.merchant.trim(), category: v.category, source: "manual", source_ref: "",
+    status: "confirmed", notes: "", payee_key: v.merchant.trim().toLowerCase().split(/\s+/).join(" "), rule_id: "" }));
+}
+async function editBudgets(btn) {
+  const cats = rows("Categories").filter((c) => c.group === "needs" || c.group === "wants");
+  const v = await openForm("Monthly budgets (₹, empty = none)", cats.map((c) => { const sug = suggestBudget(rows("Transactions"), c.category, todayLocal());
+    return { name: c.category, label: `${c.category}${sug ? ` · suggested ${formatINR(sug)}` : ""}`, type: "number", value: c.monthly_budget }; }));
+  if (!v) return;
+  const changed = cats.filter((c) => String(v[c.category] ?? "") !== String(c.monthly_budget ?? ""));
+  if (!changed.length) return say("Nothing changed.");
+  return run(btn, "Saving budgets…", async () => {
+    for (const c of changed) await saveRow("Categories", c, { monthly_budget: v[c.category] === "" ? "" : num(v[c.category]) });
+  });
+}
+
 function view() { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : "overview"; }
 function render() {
   const v = view();
@@ -383,11 +532,11 @@ function render() {
   if (!mcp) { $("main").innerHTML = `<div class="err">Connectors are not available in this view. Open this page in claude.ai, signed in.</div>`; $("main").dataset.ready = ""; return; }
   if (!S.sheetId) { $("main").innerHTML = S.sheetNote ? viewPickSheet() : '<p class="note">Looking for your Sheet…</p>'; if (S.sheetNote) $("main").dataset.ready = ""; return; }
   const f = figures();
-  $("title").textContent = titleText(f);
+  $("title").textContent = v === "spending" && S.tabs.Transactions ? (() => { const d = spendData(S.month || monthOf(f.today)); return spendTitle(d.m, d.queue); })() : titleText(f);
   const at = Math.min(...TABS.map((t) => S.tabAt[t] || Infinity));
   $("sync").textContent = `Sheet read ${Number.isFinite(at) ? hhmm(at) : "…"}${S.indAt ? ` · INDmoney ${hhmm(S.indAt)}` : ""}`;
   observers.forEach((o) => o.disconnect()); observers = [];
-  $("main").innerHTML = { overview: viewOverview, "net-worth": viewNetWorth, cards: viewCards, bills: viewBills, options: viewOptions }[v](f);
+  $("main").innerHTML = { overview: viewOverview, spending: viewSpending, "net-worth": viewNetWorth, cards: viewCards, bills: viewBills, options: viewOptions }[v](f);
   if (v === "overview") areaChart($("area")?.querySelector("svg"), f.series.map((s) => ({ label: dmy(s.date), value: s.net })));
   if (v === "overview" || v === "net-worth") donut($("donut"), allocation(f).items.map((i) => ({ label: i.asset_class, value: i.current_value })));
   if (TABS.every((t) => S.tabs[t] || S.tabErr[t])) $("main").dataset.ready = "";
@@ -398,6 +547,17 @@ async function act(btn) {
   const a = btn.dataset.act, id = btn.dataset.id, today = todayLocal();
   if (a === "allow") return allow(btn.dataset.server);
   if (a === "pick") return saveSheetId(id);
+  if (a === "month") { S.month = shiftMonth(S.month || monthOf(today), Number(id)); S.txnFilter = ""; return render(); }
+  if (a === "sort") return sortTxn(btn, id);
+  if (a === "edit-txn") return editTxn(btn, id);
+  if (a === "add-txn") return addTxn(btn);
+  if (a === "budgets") return editBudgets(btn);
+  if (a === "ignore" || a === "restore") {
+    const t = rows("Transactions").find((r) => r.txn_id === id);
+    if (!t) return say("That entry moved. Refreshing.");
+    const status = a === "ignore" ? "ignored" : t.category ? "confirmed" : "review";
+    return run(btn, a === "ignore" ? "Ignoring…" : "Restoring…", () => saveRow("Transactions", t, { status }));
+  }
   if (a === "pay") {
     const card = cardView(rows("Accounts"), rows("Card_Statements"), rows("Liability_Snapshots"), today).find((c) => c.account_id === id);
     const st = rows("Card_Statements").find((s) => s.statement_id === card?.statement?.statement_id);
@@ -481,6 +641,7 @@ async function act(btn) {
 }
 
 document.addEventListener("click", (e) => { const b = e.target.closest("button[data-act]"); if (b) act(b); });
+document.addEventListener("change", (e) => { if (e.target.id === "txnFilter") { S.txnFilter = e.target.value; render(); } });
 addEventListener("hashchange", render);
 $("refresh").onclick = async () => { say("Refreshing…"); try { await mcp?.invalidate(); } catch {} say(""); };
 

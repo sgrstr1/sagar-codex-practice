@@ -65,6 +65,7 @@ export const CATS = [
   ["Food delivery & dining", "wants", "5000", "t"],
   ["Shopping", "wants", "", "t"],
   ["Rent", "needs", "", "t"],
+  ["Household help", "needs", "", "t"],
   ["Card bill payment", "not_spending", "", "t"],
 ];
 

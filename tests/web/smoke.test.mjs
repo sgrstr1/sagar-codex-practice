@@ -168,3 +168,27 @@ test("smoke: create reminders runs once even if clicked twice during a refresh",
   assert.equal(up.input.values[0][h.indexOf("name")], null);
   await page.close();
 });
+
+test("smoke: night look", async () => {
+  const { page } = await open();
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  assert.equal(await bg(), "rgb(10, 14, 20)");
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+  assert.equal(await bg(), "rgb(10, 14, 20)");
+  await page.close();
+});
+
+test("smoke: overview graphics", async () => {
+  const { page, errors } = await open();
+  await page.waitForSelector("#area path");
+  assert.ok((await page.$$("#donut circle")).length >= 2);
+  await page.goto(base + "#cards");
+  await page.waitForSelector("[data-ready]");
+  const rings = await page.$$eval("#cards .cc", (els) => els.map((e) => e.querySelector("svg text")?.textContent || ""));
+  assert.equal(rings.length, 3);
+  // A card with a limit shows its % used; the card without one shows a dash.
+  assert.deepEqual(rings.map((t) => t.endsWith("%") || t === "—"), [true, true, true]);
+  assert.equal(rings.filter((t) => t.endsWith("%")).length, 2);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

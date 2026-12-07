@@ -4,6 +4,7 @@ import {
   num, formatINR, rowsToObjects, todayLocal, latestSnapshot, netWorthSeries, cardView, upcomingDues,
   planRowUpdate, newRow, markPaidChanges, ACCOUNT_EDITABLE, billEventInput, billTaskInput, makeId, manualAssets,
 } from "./core.js";
+import { categoryIcon } from "./spending.js";
 
 {
 const TABS = ["Config", "Accounts", "NetWorth_Snapshots", "Liability_Snapshots", "Card_Statements", "Bills"];
@@ -179,6 +180,79 @@ function openForm(title, fields, submit = "Save") {
   });
 }
 
+// ---- Graphics (Night): tiles, rings, area chart, donut, icons ----
+const SERIES = ["#2dd4a7", "#4f8cff", "#f5b84b", "#ff7a8a", "#a78bfa", "#5eead4"];
+const C = { tile: "#121821", tile2: "#18202b", line: "#222c39", ink: "#eef2f7", mute: "#8b97a8", bad: "#ff6b7d", amber: "#f5b84b" };
+const CARD_FACES = [["#1e3a8a", "#0f172a"], ["#f97316", "#7c2d12"], ["#0f766e", "#064e3b"], ["#7c3aed", "#312e81"], ["#be185d", "#4c0519"], ["#334155", "#0f172a"]];
+const ICONS = {
+  cart: '<path d="M3 4h2l2 11h10l2-8H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9" cy="19" r="1.6" fill="currentColor"/><circle cx="16" cy="19" r="1.6" fill="currentColor"/>',
+  bowl: '<path d="M3 11h18a9 9 0 0 1-18 0z M8 7c0-2 2-2 2-4 M13 7c0-2 2-2 2-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  home: '<path d="M3 11 12 4l9 7v9H3z M9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  car: '<path d="M4 16v-4l2-5h12l2 5v4z M4 16v3 M20 16v3 M4 12h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="8" cy="14" r="1.3" fill="currentColor"/><circle cx="16" cy="14" r="1.3" fill="currentColor"/>',
+  bag: '<path d="M5 8h14l-1 12H6z M9 8a3 3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  shield: '<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  plane: '<path d="M10 14 3 12l1-2 7 1 4-6h2l-2 7 5 1 1-2h1.5l-1 4-.5 1-4 .5-7 1-2 3H6l1-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  gift: '<path d="M4 10h16v10H4z M3 7h18v3H3z M12 7v13 M12 7c-2-4-6-3-5 0 M12 7c2-4 6-3 5 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z M4 21V5 M8 7h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  dots: '<circle cx="6" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="18" cy="12" r="1.8" fill="currentColor"/>',
+};
+const iconSvg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.dots}</svg>`;
+const iconTile = (name, colour) => `<div class="ic" style="background:color-mix(in srgb,${colour} 16%,transparent);color:${colour}">${iconSvg(name)}</div>`;
+const tile = (title, sub, body, span = 12, cls = "") =>
+  `<section class="tile s${span}${cls ? ` ${cls}` : ""}">${title ? `<h2>${esc(title)}</h2>` : ""}${sub ? `<div class="mute">${sub}</div>` : ""}${body}</section>`;
+function ring(r, frac, colour, width) {
+  const c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, Number.isFinite(frac) ? frac : 0));
+  if (f === 0) return ""; // a zero-length arc with round caps would still draw a dot
+  return `<circle class="ring-arc" r="${r}" fill="none" stroke="${colour}" stroke-width="${width}" stroke-dasharray="${(c * f).toFixed(2)} ${c.toFixed(2)}" stroke-linecap="round" transform="rotate(-90)"/>`;
+}
+const compactINR = (n) => { const a = Math.abs(n), s = n < 0 ? "−" : "";
+  return a >= 1e7 ? `${s}₹${(a / 1e7).toFixed(2)}Cr` : a >= 1e5 ? `${s}₹${(a / 1e5).toFixed(2)}L` : a >= 1e3 ? `${s}₹${(a / 1e3).toFixed(1)}K` : `${s}₹${Math.round(a)}`; };
+
+let observers = [];
+function areaChart(svgEl, points) {
+  if (!svgEl) return;
+  const draw = () => {
+    const W = svgEl.clientWidth, H = svgEl.clientHeight;
+    if (!W || !points.length) { svgEl.innerHTML = ""; return; }
+    const v = points.map((p) => p.value), small = W < 520;
+    let lo = Math.min(...v), hi = Math.max(...v);
+    const padV = (hi - lo) * 0.08 || Math.abs(hi) * 0.05 || 1; lo -= padV; hi += padV;
+    const x = (i) => (points.length < 2 ? W / 2 : 12 + (i * (W - 24)) / (points.length - 1));
+    const y = (n) => 12 + (1 - (n - lo) / (hi - lo)) * (H - 40);
+    const pts = v.map((n, i) => [x(i), y(n)]);
+    const line = points.length < 2 ? `M12,${pts[0][1]} L${W - 12},${pts[0][1]}`
+      : pts.map((p, i) => { if (!i) return `M${p[0]},${p[1]}`; const q = pts[i - 1], cx = (q[0] + p[0]) / 2; return `C${cx},${q[1]} ${cx},${p[1]} ${p[0]},${p[1]}`; }).join(" ");
+    const first = points.length < 2 ? 12 : x(0), lastX = points.length < 2 ? W - 12 : x(points.length - 1);
+    const end = pts.at(-1);
+    svgEl.innerHTML = `<defs><linearGradient id="areaFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${SERIES[0]}" stop-opacity=".35"/><stop offset="1" stop-color="${SERIES[0]}" stop-opacity="0"/></linearGradient></defs>
+      ${[0, 0.5, 1].map((f) => `<line x1="0" x2="${W}" y1="${12 + f * (H - 40)}" y2="${12 + f * (H - 40)}" stroke="${C.line}" stroke-dasharray="3 5"/>`).join("")}
+      <path d="${line} L${lastX},${H - 28} L${first},${H - 28}Z" fill="url(#areaFill)"/>
+      <path d="${line}" fill="none" stroke="${SERIES[0]}" stroke-width="3" stroke-linecap="round"/>
+      ${points.map((p, i) => `<circle cx="${pts[i][0]}" cy="${pts[i][1]}" r="${i === points.length - 1 ? 6 : 3}" fill="${i === points.length - 1 ? C.tile : SERIES[0]}" stroke="${SERIES[0]}" stroke-width="${i === points.length - 1 ? 3 : 0}"><title>${esc(p.label)}: ${esc(formatINR(p.value))}</title></circle>`).join("")}
+      <text x="${Math.min(end[0], W - 4)}" y="${Math.max(14, end[1] - 14)}" text-anchor="end" font-size="13" font-weight="700" fill="${C.ink}">${esc(formatINR(points.at(-1).value))}</text>
+      ${points.map((p, i) => ((small && i % 2 && i !== points.length - 1) || (points.length > 8 && i % Math.ceil(points.length / 6) && i !== points.length - 1)) ? ""
+        : `<text x="${x(i)}" y="${H - 8}" text-anchor="${i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"}" font-size="12" fill="${C.mute}">${esc(p.label)}</text>`).join("")}`;
+  };
+  const ro = new ResizeObserver(draw); ro.observe(svgEl); observers.push(ro);
+}
+function donut(svgEl, items) {
+  if (!svgEl) return;
+  const parts = items.filter((i) => Number.isFinite(i.value) && i.value > 0);
+  const total = parts.reduce((s, i) => s + i.value, 0);
+  const R = 58, c = 2 * Math.PI * R;
+  let off = 0;
+  svgEl.innerHTML = `<g transform="translate(75 75)"><circle r="${R}" fill="none" stroke="${C.tile2}" stroke-width="18"/>
+    ${parts.map((p, i) => { const f = p.value / total, gap = parts.length > 1 ? 2 : 0;
+      const s = `<circle r="${R}" fill="none" stroke="${SERIES[i % SERIES.length]}" stroke-width="18" stroke-dasharray="${Math.max(0, c * f - gap).toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${(-c * off).toFixed(2)}" transform="rotate(-90)"><title>${esc(p.label)}: ${esc(formatINR(p.value))}</title></circle>`;
+      off += f; return s; }).join("")}
+    <text text-anchor="middle" y="-2" font-size="13" fill="${C.mute}">${parts.length} type${parts.length === 1 ? "" : "s"}</text>
+    <text text-anchor="middle" y="18" font-size="17" font-weight="800" fill="${C.ink}">${esc(total ? compactINR(total) : "—")}</text></g>`;
+}
+const legend = (items) => { const total = items.reduce((s, i) => s + (i.value > 0 ? i.value : 0), 0) || 1;
+  return `<div class="legend">${items.filter((i) => i.value > 0).map((i, k) => `<div><i style="background:${SERIES[k % SERIES.length]}"></i><span>${esc(i.label)}</span><span>${((i.value / total) * 100).toFixed(0)}%</span></div>`).join("")}</div>`; };
+
 // ---- Views ----
 function figures() {
   const today = todayLocal();
@@ -187,14 +261,23 @@ function figures() {
   const manual = manualAssets(nwAll);
   const series = netWorthSeries(auto, rows("Liability_Snapshots"));
   const last = series.at(-1), prev = series.at(-2);
-  let net = null, assets = null, liab = null, source = "";
+  const snap = latestSnapshot(auto);
+  let net = null, assets = null, liab = null, invested = null, source = "";
   if (S.ind && Number.isFinite(num(S.ind.total_networth))) {
     net = num(S.ind.total_networth); assets = num(S.ind.total_current_value); liab = num(S.ind.liabilities?.total);
-    source = `INDmoney, ${hhmm(S.indAt)}`;
-  } else if (last) { net = last.net; assets = last.assets; liab = last.liabilities; source = `Sheet snapshot ${dmy(last.date)}`; }
+    invested = num(S.ind.total_invested); source = `INDmoney, ${hhmm(S.indAt)}`;
+  } else if (last) { net = last.net; assets = last.assets; liab = last.liabilities; invested = snap?.invested ?? null; source = `Sheet snapshot ${dmy(last.date)}`; }
   if (net !== null) net += manual.total;
   const dues = upcomingDues(rows("Card_Statements"), rows("Bills"), rows("Accounts"), today);
-  return { today, auto, manual, series, last, prev, net, assets, liab, source, dues };
+  return { today, auto, manual, series, last, prev, snap, net, assets, liab, invested, source, dues };
+}
+function allocation(f) {
+  const live = S.ind?.investments?.map((i) => ({ asset_class: i.asset_type, invested: num(i.invested_value), current_value: num(i.current_value) }));
+  const items = [...(live || f.snap?.byClass || []), ...f.manual.items.map((m) => ({ ...m, manual: true }))]
+    .sort((a, b) => (Number.isNaN(b.current_value) ? -1 : b.current_value) - (Number.isNaN(a.current_value) ? -1 : a.current_value));
+  const total = items.reduce((s, i) => s + (Number.isNaN(i.current_value) ? 0 : i.current_value), 0);
+  const src = live ? `INDmoney, ${hhmm(S.indAt)}` : f.snap ? `Sheet snapshot ${dmy(f.snap.date)}` : "";
+  return { items, total, src };
 }
 function titleText(f) {
   const over = f.dues.filter((d) => d.overdue).length;
@@ -205,99 +288,92 @@ function titleText(f) {
   if (!f.dues.length && S.tabs.Card_Statements) parts.push("nothing due in 14 days");
   return parts.join(" · ");
 }
+function reminderText(d) {
+  if (d.overdue) return "Overdue · pay in your bank's app or INDmoney";
+  if (d.kind === "card") return `Card bill · ${esc(dmy(d.due_date))}`;
+  const b = rows("Bills").find((x) => x.bill_id === d.id);
+  const r = b?.calendar_event_id && b?.todoist_task_id ? "reminders in Calendar and Todoist" : b?.calendar_event_id ? "Calendar reminder" : b?.todoist_task_id ? "Todoist reminder" : "no reminder yet";
+  return `Bill · ${esc(dmy(d.due_date))} · ${r}`;
+}
 function dueRow(d) {
-  const n = d.overdue ? `${-d.days_left}<small>days late</small>` : d.days_left === 0 ? `0<small>today</small>` : `${d.days_left}<small>day${d.days_left === 1 ? "" : "s"}</small>`;
-  return `<div class="due${d.overdue ? " overdue" : ""}"><div class="big">${n}</div><div><strong>${esc(d.name)}</strong><div class="note">${d.kind === "card" ? "Card bill" : "Bill"} · ${esc(dmy(d.due_date))}</div></div><div class="amt">${esc(formatINR(d.amount))}</div></div>`;
+  const n = d.overdue ? `<b>${-d.days_left}</b><small>days late</small>` : d.days_left === 0 ? `<b>0</b><small>today</small>` : `<b>${d.days_left}</b><small>day${d.days_left === 1 ? "" : "s"}</small>`;
+  return `<div class="due${d.overdue ? " overdue" : ""}"><div class="d">${n}</div><div><b style="font-size:15px">${esc(d.name)}</b><div class="mute">${reminderText(d)}</div></div><div class="amt">${esc(formatINR(d.amount))}</div></div>`;
+}
+function changeChip(f) {
+  if (!f.last || !f.prev) return `<span class="chip dim">Change shows after two snapshots</span>`;
+  const ch = f.last.net - f.prev.net, pct = f.prev.net ? (ch / Math.abs(f.prev.net)) * 100 : null;
+  return `<span class="chip${ch < 0 ? " bad" : ""}">${ch < 0 ? "▼" : "▲"} ${esc(formatINR(Math.abs(ch)))}${pct === null ? "" : ` · ${Math.abs(pct).toFixed(1)}%`} since ${esc(dmy(f.prev.date))}</span>`;
+}
+function cardFace(c, i) {
+  const st = c.statement, u = c.utilization, [g1, g2] = CARD_FACES[i % CARD_FACES.length];
+  const pill = !st ? `<span class="pill">No open bill</span>` : st.overdue ? `<span class="pill late">Overdue ${-st.days_left} day${st.days_left === -1 ? "" : "s"}</span>`
+    : `<span class="pill">${esc(formatINR(st.amount_left))} due ${st.days_left === 0 ? "today" : `in ${st.days_left} day${st.days_left === 1 ? "" : "s"}`}</span>`;
+  const label = u === null ? "Add the credit limit to see how much is used" : `${(u * 100).toFixed(0)}% of ${formatINR(c.limit)} limit used`;
+  return `<div class="cc" style="background:linear-gradient(135deg,${g1},${g2})"><div class="cr"><div><div style="font-weight:700">${esc(c.name)}</div><div class="num">•••• ${esc(c.last4 || "")}</div></div><div class="chipgfx"></div></div>
+    <div class="cr"><div><div style="font-size:12px;opacity:.8">Outstanding</div><div class="owe">${esc(formatINR(c.outstanding))}</div>${pill}</div>
+    <svg width="64" height="64" viewBox="-32 -32 64 64" role="img" aria-label="${esc(label)}"><circle r="26" fill="none" stroke="rgb(255 255 255/.22)" stroke-width="7"/>${u === null ? "" : ring(26, u, u > 0.3 ? C.amber : "#fff", 7)}<text text-anchor="middle" y="5" font-size="14" font-weight="800" fill="#fff">${u === null ? "—" : `${(u * 100).toFixed(0)}%`}</text></svg></div></div>`;
 }
 function viewOverview(f) {
-  const ch = f.last && f.prev ? f.last.net - f.prev.net : null;
-  return `${errHtml(S.indErr, S.indAt)}${sheetErr()}
-  <div class="figs">
-    <div><div class="lbl">Net worth · ${esc(f.source || "no data yet")}${f.manual.total ? ` · incl. ${esc(formatINR(f.manual.total))} manual` : ""}</div><div class="fig-n">${esc(f.net === null ? "—" : formatINR(f.net))}</div></div>
-    <div><div class="lbl">Investments</div><div class="fig-n">${esc(f.assets === null ? "—" : formatINR(f.assets))}</div></div>
-    <div><div class="lbl">Loans and cards owed</div><div class="fig-n">${esc(f.liab === null ? "—" : formatINR(f.liab))}</div></div>
-    <div><div class="lbl">${ch === null ? "Change since last snapshot" : `Change since ${esc(dmy(f.prev.date))} (Sheet)`}</div><div class="fig-n${ch < 0 ? " trouble" : ""}">${ch === null ? "—" : `${ch >= 0 ? "+" : ""}${esc(formatINR(ch))}`}</div></div>
-  </div>
-  <div class="two">
-    <section><h2>Net worth by snapshot</h2><div class="fig" id="chart"><svg role="img" aria-label="Net worth trend"></svg></div>
-      <p class="note">${f.series.length < 2 ? "The line starts after the second monthly snapshot." : "Investments minus loans and card dues, from the Sheet's monthly snapshots."}</p></section>
-    <section><h2>Due in 14 days</h2>${f.dues.length ? f.dues.map(dueRow).join("") : `<p class="note">${S.tabs.Card_Statements ? "Nothing due in the next 14 days." : "Waiting for the Sheet…"}</p>`}</section>
+  const al = allocation(f);
+  return `${errHtml(S.indErr, S.indAt)}${sheetErr()}<div class="grid">
+  ${tile("Net worth", `${esc(f.source || "no data yet")}${f.manual.total ? ` · incl. ${esc(formatINR(f.manual.total))} manual` : ""}`,
+    `<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:10px"><div class="big">${esc(f.net === null ? "—" : formatINR(f.net))}</div>${changeChip(f)}</div>
+    <div class="fig" id="area"><svg role="img" aria-label="Net worth over time, from the Sheet's monthly snapshots"></svg></div>
+    ${f.series.length < 2 ? `<p class="note">The chart fills in as monthly snapshots are added.</p>` : ""}
+    <div class="kpis"><div><span class="mute">Investments</span><b>${esc(f.assets === null ? "—" : formatINR(f.assets))}</b></div><div><span class="mute">You owe</span><b>${esc(f.liab === null ? "—" : formatINR(f.liab))}</b></div><div><span class="mute">Invested</span><b>${esc(f.invested === null || !Number.isFinite(f.invested) ? "—" : formatINR(f.invested))}</b></div></div>`, 8, "hero")}
+  ${tile("Where it's invested", al.total ? `Share of ${esc(formatINR(al.total))} · ${esc(al.src)}` : "No snapshot yet",
+    `<div class="ringrow"><svg id="donut" width="150" height="150" viewBox="0 0 150 150" role="img" aria-label="Allocation by asset type"></svg>${legend(al.items.map((i) => ({ label: i.asset_class, value: i.current_value })))}</div>`, 4)}
+  ${tile("Spending", "", `<div class="strip"><span class="mute">Spending appears after the first weekly run. Ask Claude for a “weekly spending check”.</span></div>`, 7, "spend")}
+  ${tile("Coming up", "Next 14 days", f.dues.length ? `<div class="tl">${f.dues.map(dueRow).join("")}</div>` : `<p class="note">${S.tabs.Card_Statements ? "Nothing due in the next 14 days." : "Waiting for the Sheet…"}</p>`, 5)}
   </div>`;
 }
-function drawChart(series) {
-  const box = $("chart"); if (!box) return;
-  const svg = box.querySelector("svg");
-  const draw = () => {
-    const W = svg.clientWidth, H = svg.clientHeight, small = W < 520;
-    if (!W || !series.length) { svg.innerHTML = ""; return; }
-    const pad = { l: small ? 8 : 70, r: small ? 8 : 16, t: 24, b: 28 };
-    const t0 = Date.parse(series[0].date), t1 = Date.parse(series.at(-1).date) || t0 + 1;
-    const vals = series.map((s) => s.net), lo = Math.min(0, ...vals), hi = Math.max(...vals) || 1;
-    const x = (d) => pad.l + (series.length < 2 ? (W - pad.l - pad.r) / 2 : ((Date.parse(d) - t0) / (t1 - t0 || 1)) * (W - pad.l - pad.r));
-    const y = (v) => pad.t + (1 - (v - lo) / (hi - lo || 1)) * (H - pad.t - pad.b);
-    const ticks = small ? [] : [lo, (lo + hi) / 2, hi];
-    const pts = series.map((s) => `${x(s.date).toFixed(1)},${y(s.net).toFixed(1)}`).join(" ");
-    const lastS = series.at(-1), lx = x(lastS.date);
-    svg.innerHTML = `${ticks.map((v) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)"/><text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--grey)">${esc(formatINR(Math.round(v)))}</text>`).join("")}
-      <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--ink)"/>
-      <polyline points="${pts}" fill="none" stroke="var(--ink)" stroke-width="3"/>
-      ${series.map((s) => `<circle cx="${x(s.date)}" cy="${y(s.net)}" r="4.5" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"><title>${esc(s.date)}: ${esc(formatINR(s.net))}</title></circle>`).join("")}
-      <text x="${Math.min(lx, W - pad.r)}" y="${y(lastS.net) - 12}" text-anchor="end" font-size="14" font-weight="700" fill="var(--ink)">${esc(formatINR(lastS.net))}</text>
-      ${[series[0], lastS].filter((s, i, a) => i === 0 || s !== a[0]).map((s, i) => `<text x="${x(s.date)}" y="${H - 8}" text-anchor="${i ? "end" : "start"}" font-size="12" fill="var(--grey)">${esc(dmy(s.date))}</text>`).join("")}`;
-  };
-  new ResizeObserver(draw).observe(svg);
-}
 function viewNetWorth(f) {
-  const targets = new Map(rows("Config").filter((r) => r.key.startsWith("target_")).map((r) => [r.key.slice(7), num(r.value)]));
-  const snap = latestSnapshot(f.auto);
-  const live = S.ind?.investments?.map((i) => ({ asset_class: i.asset_type, invested: num(i.invested_value), current_value: num(i.current_value) }));
-  const items = [...(live || snap?.byClass || []), ...f.manual.items.map((m) => ({ ...m, manual: true }))];
-  const total = items.reduce((s, i) => s + (Number.isNaN(i.current_value) ? 0 : i.current_value), 0) || 1;
-  const src = live ? `INDmoney, ${hhmm(S.indAt)}` : snap ? `Sheet snapshot ${dmy(snap.date)}` : "";
-  return `${errHtml(S.indErr, S.indAt)}${sheetErr()}<h2>Where the money is</h2><p class="note">${esc(src)}${f.manual.items.length ? " · manual entries are carried forward until you change them" : ""}</p>
-  <table class="stack"><thead><tr><th>Asset</th><th class="n">Invested</th><th class="n">Now</th><th>Share</th><th class="n">Target</th></tr></thead><tbody>
-  ${items.map((i) => { const share = Number.isNaN(i.current_value) ? 0 : (i.current_value / total) * 100; const t = targets.get(i.asset_class);
-    const drift = t === undefined ? "" : ` (${share - t >= 0 ? "+" : ""}${(share - t).toFixed(1)} pts)`;
-    return `<tr><td>${esc(i.asset_class)}${i.manual ? ' <span class="note">manual</span>' : ""}</td><td class="n">${esc(i.invested ? formatINR(i.invested) : "—")}</td><td class="n">${esc(formatINR(i.current_value))}</td>
-    <td>${share.toFixed(1)}%<div class="bar"><i style="width:${Math.min(100, share).toFixed(1)}%"></i></div></td><td class="n${t !== undefined && Math.abs(share - t) > 5 ? " trouble" : ""}">${t === undefined ? "—" : `${t}%${drift}`}</td></tr>`; }).join("")}
-  </tbody></table>${items.length ? "" : '<p class="note">No snapshot yet. Ask Claude for a “monthly finance review”.</p>'}
-  <div class="row"><button type="button" data-act="add-asset" class="primary">Add manual asset</button><button type="button" data-act="targets">Set target %</button></div>`;
+  const targets = new Map(rows("Config").filter((r) => String(r.key).startsWith("target_")).map((r) => [r.key.slice(7), num(r.value)]));
+  const al = allocation(f), total = al.total || 1;
+  return `${errHtml(S.indErr, S.indAt)}${sheetErr()}<div class="grid">
+  ${tile("Where the money is", esc(al.src || "No snapshot yet"), `<div class="ringrow"><svg id="donut" width="150" height="150" viewBox="0 0 150 150" role="img" aria-label="Allocation by asset type"></svg>${legend(al.items.map((i) => ({ label: i.asset_class, value: i.current_value })))}</div>`, 5)}
+  ${tile("By asset, against your targets", f.manual.items.length ? "Manual entries are carried forward until you change them" : "",
+    `<table class="stack"><thead><tr><th>Asset</th><th class="n">Invested</th><th class="n">Now</th><th>Share</th><th class="n">Target</th></tr></thead><tbody>
+    ${al.items.map((i, k) => { const share = Number.isNaN(i.current_value) ? 0 : (i.current_value / total) * 100; const t = targets.get(i.asset_class);
+      const drift = t === undefined ? "" : ` (${share - t >= 0 ? "+" : ""}${(share - t).toFixed(1)} pts)`;
+      return `<tr><td>${esc(i.asset_class)}${i.manual ? ' <span class="mute">manual</span>' : ""}</td><td class="n">${esc(i.invested ? formatINR(i.invested) : "—")}</td><td class="n">${esc(formatINR(i.current_value))}</td>
+      <td>${share.toFixed(1)}%<div class="track"><i style="width:${Math.min(100, share).toFixed(1)}%;background:${SERIES[k % SERIES.length]}"></i>${t === undefined ? "" : `<b style="left:${Math.min(100, t)}%"></b>`}</div></td><td class="n${t !== undefined && Math.abs(share - t) > 5 ? " trouble" : ""}">${t === undefined ? "—" : `${t}%${drift}`}</td></tr>`; }).join("")}
+    </tbody></table>${al.items.length ? "" : '<p class="note">No snapshot yet. Ask Claude for a “monthly finance review”.</p>'}
+    <div class="row"><button type="button" data-act="add-asset" class="primary">Add manual asset</button><button type="button" data-act="targets">Set target %</button></div>`, 7)}
+  </div>`;
 }
 function viewCards(f) {
   const cards = cardView(rows("Accounts"), rows("Card_Statements"), rows("Liability_Snapshots"), f.today);
   const liDate = rows("Liability_Snapshots").reduce((m, r) => (r.snapshot_date > m ? r.snapshot_date : m), "");
-  return `${sheetErr()}<h2>Credit cards</h2><p class="note">Outstanding from the Sheet's ${esc(dmy(liDate) || "latest")} snapshot. Paying happens in your bank's app or INDmoney; record it here.</p>
-  <div class="cards">${cards.map((c) => { const st = c.statement, u = c.utilization;
-    return `<div class="card"><strong>${esc(c.name)}</strong><div class="big">${esc(formatINR(c.outstanding))}</div>
-    <div class="note">${c.limit === null ? "Add the credit limit to see utilization" : `${(u * 100).toFixed(1)}% of ${esc(formatINR(c.limit))} limit${u > 0.3 ? " · above 30%" : ""}`}</div>
-    ${c.limit === null ? "" : `<div class="bar${u > 0.3 ? " hot" : ""}"><i style="width:${Math.min(100, u * 100).toFixed(1)}%"></i></div>`}
-    <p class="${st?.overdue ? "trouble" : ""}">${st ? `${esc(formatINR(st.amount_left))} ${st.status === "partial" ? "left " : ""}due ${esc(dmy(st.due_date))}${st.overdue ? ` · ${-st.days_left} days late` : st.days_left === 0 ? " · today" : ` · in ${st.days_left} days`}` : "No open bill"}</p>
-    <div class="row">${st ? `<button type="button" class="primary" data-act="pay" data-id="${esc(c.account_id)}">Mark paid</button>` : ""}<button type="button" data-act="edit-card" data-id="${esc(c.account_id)}">Edit card</button></div></div>`; }).join("")}</div>
-  ${cards.length ? "" : `<p class="note">${S.tabs.Accounts ? "No active cards in Accounts." : "Waiting for the Sheet…"}</p>`}`;
+  return `${sheetErr()}<div class="grid">${tile("Credit cards", `Outstanding from the Sheet's ${esc(dmy(liDate) || "latest")} snapshot. Paying happens in your bank's app or INDmoney; record it here.`,
+    `<div class="cards" id="cards">${cards.map((c, i) => `<div class="ccw">${cardFace(c, i)}
+      <div class="row">${c.statement ? `<button type="button" class="primary" data-act="pay" data-id="${esc(c.account_id)}">Mark paid</button>` : ""}<button type="button" data-act="edit-card" data-id="${esc(c.account_id)}">Edit card</button></div></div>`).join("")}</div>
+    ${cards.length ? "" : `<p class="note">${S.tabs.Accounts ? "No active cards in Accounts." : "Waiting for the Sheet…"}</p>`}`)}</div>`;
 }
 function viewBills() {
   const bills = rows("Bills");
-  return `${sheetErr()}<h2>Bills</h2><p class="note">Monthly bills get a repeating Calendar event (reminders 3 days and 1 day before) and a repeating Todoist task.</p>
-  <table class="stack"><thead><tr><th>Bill</th><th class="n">Amount</th><th>Due</th><th>Reminders</th><th></th></tr></thead><tbody>
-  ${bills.map((b) => { const has = b.calendar_event_id && b.todoist_task_id; const monthly = String(b.frequency).toLowerCase() === "monthly";
-    return `<tr><td>${esc(b.name)}${/^(no|n|false|0)$/i.test(b.active) ? ' <span class="note">inactive</span>' : ""}</td><td class="n">${esc(formatINR(num(b.amount)))}</td><td>day ${esc(b.due_day)}, ${esc(b.frequency || "monthly")}</td>
-    <td>${has ? "Calendar and Todoist" : b.calendar_event_id ? "Calendar only" : b.todoist_task_id ? "Todoist only" : "None"}</td>
-    <td><div class="row" style="margin:0"><button type="button" data-act="edit-bill" data-id="${esc(b.bill_id)}">Edit</button>${!has && monthly && !/^(no|n|false|0)$/i.test(b.active) ? `<button type="button" data-act="remind" data-id="${esc(b.bill_id)}">Create reminders</button>` : ""}</div></td></tr>`; }).join("")}
-  </tbody></table>${bills.length ? "" : `<p class="note">${S.tabs.Bills ? "No bills yet." : "Waiting for the Sheet…"}</p>`}
-  <div class="row"><button type="button" class="primary" data-act="add-bill">Add bill</button></div>`;
+  const inactive = (b) => /^(no|n|false|0)$/i.test(b.active);
+  return `${sheetErr()}<div class="grid">${tile("Bills", "Monthly bills get a repeating Calendar event (reminders 3 days and 1 day before) and a repeating Todoist task.",
+    `<div class="list">${bills.map((b, i) => { const has = b.calendar_event_id && b.todoist_task_id; const monthly = String(b.frequency || "monthly").toLowerCase() === "monthly";
+      const status = has ? "Calendar and Todoist" : b.calendar_event_id ? "Calendar only" : b.todoist_task_id ? "Todoist only" : "No reminders";
+      return `<div class="item">${iconTile(categoryIcon(b.name), SERIES[i % SERIES.length])}<div><b>${esc(b.name)}</b>${inactive(b) ? ' <span class="chip dim">inactive</span>' : ""}
+        <div class="mute">Day ${esc(b.due_day)}, ${esc(b.frequency || "monthly")} · ${status}</div></div><div class="amt">${esc(formatINR(num(b.amount)))}</div>
+        <div class="row"><button type="button" data-act="edit-bill" data-id="${esc(b.bill_id)}">Edit</button>${!has && monthly && !inactive(b) ? `<button type="button" data-act="remind" data-id="${esc(b.bill_id)}">Create reminders</button>` : ""}</div></div>`; }).join("")}</div>
+    ${bills.length ? "" : `<p class="note">${S.tabs.Bills ? "No bills yet." : "Waiting for the Sheet…"}</p>`}
+    <div class="row"><button type="button" class="primary" data-act="add-bill">Add bill</button></div>`)}</div>`;
 }
 function viewOptions() {
   const link = S.sheetId ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(S.sheetId)}/edit` : "";
   const servers = S.servers ? S.servers.map((s) => `<tr><td>${esc(s.server)}</td><td>${esc(s.authStatus === "needs_reauth" ? "Reconnect in claude.ai Settings → Connectors" : s.authStatus === "connected" ? "Connected" : "Asks on first use")}</td></tr>`).join("") : "";
-  return `<h2>Your Sheet</h2>${link ? `<p><a href="${link}">Open Personal Finance (Master) in Google Sheets</a></p>` : `<p class="note">No Sheet chosen.</p>`}
-  <p class="note">Edits made in the Sheet show here within 5 minutes, or press Refresh.</p>
-  <div class="row"><button type="button" data-act="change-sheet">Use a different Sheet</button><button type="button" data-act="targets">Set target %</button></div>
-  ${servers ? `<h2 style="margin-top:28px">Connectors</h2><table><tbody>${servers}</tbody></table>` : ""}
-  <p class="note" style="margin-top:28px">This page stores only your Sheet's ID, privately for you. Every figure comes from the Sheet or INDmoney.</p>`;
+  return `<div class="grid">${tile("Your Sheet", "Edits made in the Sheet show here within 5 minutes, or press Refresh.",
+    `${link ? `<p><a href="${link}">Open Personal Finance (Master) in Google Sheets</a></p>` : `<p class="note">No Sheet chosen.</p>`}
+    <div class="row"><button type="button" data-act="change-sheet">Use a different Sheet</button><button type="button" data-act="targets">Set target %</button></div>
+    <p class="note" style="margin-top:20px">This page stores only your Sheet's ID, privately for you. Every figure comes from the Sheet or INDmoney.</p>`, 6)}
+  ${servers ? tile("Connectors", "", `<table><tbody>${servers}</tbody></table>`, 6) : ""}</div>`;
 }
 function viewPickSheet() {
-  return `<h2>Choose your Sheet</h2><p>${esc(S.sheetNote)}</p>${S.choices.map((c) => `<div class="row"><button type="button" data-act="pick" data-id="${esc(c.id)}">${esc(c.title)} (${esc(c.id.slice(0, 8))}…)</button></div>`).join("")}
-  <div class="row"><button type="button" data-act="change-sheet">Paste a Sheet link</button></div>`;
+  return `<div class="grid">${tile("Choose your Sheet", esc(S.sheetNote), `${S.choices.map((c) => `<div class="row"><button type="button" data-act="pick" data-id="${esc(c.id)}">${esc(c.title)} (${esc(c.id.slice(0, 8))}…)</button></div>`).join("")}
+  <div class="row"><button type="button" data-act="change-sheet">Paste a Sheet link</button></div>`)}</div>`;
 }
 
 function view() { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : "overview"; }
@@ -310,8 +386,10 @@ function render() {
   $("title").textContent = titleText(f);
   const at = Math.min(...TABS.map((t) => S.tabAt[t] || Infinity));
   $("sync").textContent = `Sheet read ${Number.isFinite(at) ? hhmm(at) : "…"}${S.indAt ? ` · INDmoney ${hhmm(S.indAt)}` : ""}`;
+  observers.forEach((o) => o.disconnect()); observers = [];
   $("main").innerHTML = { overview: viewOverview, "net-worth": viewNetWorth, cards: viewCards, bills: viewBills, options: viewOptions }[v](f);
-  if (v === "overview") drawChart(f.series);
+  if (v === "overview") areaChart($("area")?.querySelector("svg"), f.series.map((s) => ({ label: dmy(s.date), value: s.net })));
+  if (v === "overview" || v === "net-worth") donut($("donut"), allocation(f).items.map((i) => ({ label: i.asset_class, value: i.current_value })));
   if (TABS.every((t) => S.tabs[t] || S.tabErr[t])) $("main").dataset.ready = "";
 }
 

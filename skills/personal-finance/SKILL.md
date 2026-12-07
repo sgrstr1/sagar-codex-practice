@@ -24,6 +24,8 @@ and pass JSON through them.
    conversation. Never put alert text, UPI IDs or card numbers anywhere but the owner's Sheet.
 9. This system cannot move money. When something must be paid, say where (the bank's app or
    INDmoney) and create the reminder; do not offer to pay.
+10. Statement content (lines, balances, file names, Drive IDs) goes only into the owner's Sheet
+   and this chat, never into files, other services or the repo.
 
 ## The helper CLI
 
@@ -38,6 +40,7 @@ Run from this skill's folder. JSON on stdin, JSON on stdout; on bad input it pri
 | `python scripts/finance_cli.py match-payments --today D` | `{"statements": [...], "accounts": [...], "payments": [...]}` | `{"proposals": [...]}` |
 | `python scripts/finance_cli.py migrate-requests --now ISO` | `{"current": {tab: {"header": [...], "row_count": n}}}` | `{"batch_update", "header_writes", "seed_appends"}` |
 | `python scripts/finance_cli.py build-transactions --now ISO` | `{"alerts", "hints", "accounts", "rules", "existing"}` | `{"rows", "new_accounts", "review", "stats"}` |
+| `python scripts/finance_cli.py import-statement --now ISO --today D` | `{"extraction", "accounts", "existing", "statements", "rules", "files"}` | rows per tab (`Transactions`, `Card_Statements`, `Accounts`, `Statement_Files`) + `report` |
 | `python scripts/finance_cli.py sort-payee --now ISO` | `{"existing", "payee_key", "category", "rule_id"}` | `{"rows": [...]}` (the review rows for that payee, confirmed) |
 
 **Writing a tab** (used by every workflow):
@@ -191,7 +194,46 @@ Google Drive `search_files` with `query: "title = 'Personal Finance (Master)' an
    - run `sort-payee --now <now>` with `{existing, payee_key, category, rule_id}`;
    - write the returned rows with `plan-writes --tab Transactions --key txn_id --preserve ''`.
    Never confirm a row the owner did not answer for. The website's Spending tab does the same.
-7. **Log.** Sync_Log row with `workflow "weekly"`.
+7. **Statements.** Run section 7 for any new statement files.
+8. **Log.** Sync_Log row with `workflow "weekly"`.
+
+## 7. Statements (on request, and in the weekly run)
+
+Card and bank statement PDFs in Drive add each statement's summary to Card_Statements and every
+line to Transactions. A line already recorded from a Gmail alert is linked, not added again.
+
+1. **Folders.** Read Config `statement_folders` (Drive folder IDs, space separated). If missing:
+   Drive `search_files` for statement PDFs (card and bank statements; not NPS, broker, demat or
+   credit reports), propose the folders to the owner in one message, and save the key once they agree.
+2. **New files.** List PDFs in those folders modified on or after the oldest date needed (first
+   run: `2026-09-01`). Drop any `file_id` already in Statement_Files with status `imported`.
+3. **Read.** `read_file_content` for each file. If the text has no amounts (password-protected or
+   garbled), write a Statement_Files row `status locked` and move on. Not a card or bank
+   statement → `status skipped`.
+4. **Extract** one JSON per file:
+   `file_id, kind ("card" | "bank"), issuer, last4, statement_date, period_start, period_end,
+   total_due, min_due, due_date, opening_balance, closing_balance, lines, emis`.
+   - Each line: `date, description, amount (positive), direction (debit | credit), kind, ref`,
+     optional `suggested_category`. Line `kind` is one of `purchase, refund, payment,
+     emi_principal, emi_interest, fee, interest, tax, cashback, transfer, income, other`.
+   - Card balances are signed: positive = owed, negative = credit balance ("CR"); a CR total
+     means `total_due` 0. Bank statements leave `total_due`, `min_due`, `due_date` blank.
+   - Copy figures exactly as printed. `emis` = rows of the card's EMI table (used in a later phase).
+5. **Import.** `get_values` Accounts, Transactions, Card_Statements, Payee_Rules, Statement_Files
+   as dicts; run `import-statement --now <now> --today <today>` with
+   `{extraction, accounts, existing, statements, rules, files}`. Then write each output list with
+   `plan-writes`: Accounts `--key account_id`, Card_Statements `--key statement_id`,
+   Transactions `--key txn_id`, Statement_Files `--key file_id`.
+   - `report.status = "check_failed"`: the statement's numbers don't add up. Read the file again
+     carefully once; if it still fails, leave the logged row and tell the owner.
+6. **Cards without PDFs** (e.g. American Express): read the latest "statement ready" email and run
+   the same command with `kind "email"`, `file_id` = the Gmail message id, the total and due date,
+   and no lines or balances.
+7. **Report** to the owner, one line per file (imported / matched / added / to sort / problems),
+   then: amount mismatches with stored rows, new accounts, check failures, locked files, and card
+   statements now `due` within 14 days. Past statements are `history`: never call them paid; the
+   payment check (section 5) and the owner decide that.
+8. **Log.** One Sync_Log row with `workflow "statements"`.
 
 ## What this skill does not do yet
 

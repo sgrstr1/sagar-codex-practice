@@ -66,6 +66,15 @@ Bank and card alert emails become rows in the `Transactions` tab:
 An existing Sheet is upgraded with `finance_cli.py migrate-requests` (adds `Payee_Rules`, the
 `payee_key` and `rule_id` columns, and starter categories and rules). Re-running adds nothing.
 
+## Statements
+
+Ask the skill to "import statements". It reads the card and bank statement PDFs in your Drive
+folders (and American Express's "statement ready" email), adds each statement's total and due date
+to Card_Statements, and every line to Transactions. A charge already caught by an alert email is
+linked rather than added twice, and a statement whose numbers don't add up is not imported.
+Fees, interest and GST count as spending (Fees & interest); EMI principal does not (Loan EMI),
+because the purchase was already counted in full. The Statement_Files tab lists every file read.
+
 ## Privacy rule
 
 No real financial data, account numbers or Sheet IDs are ever committed. Test fixtures are made up.

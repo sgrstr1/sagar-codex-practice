@@ -112,3 +112,82 @@ test("upcomingDues horizon excludes far bills", () => {
   const d = upcomingDues(rows(STATEMENTS), rows(BILLS), rows(ACCOUNTS), "2027-02-01");
   assert.deepEqual(d.map((x) => x.id), ["cs_a"]);
 });
+
+// ---- Task 2: write planning ----
+import {
+  planRowUpdate, newRow, markPaidChanges, ACCOUNT_EDITABLE, billEventInput, billTaskInput, makeId,
+} from "../../web/core.js";
+
+const CS_HEADER = STATEMENTS[0];
+const NOW = "2026-12-07T10:00:00+05:30";
+
+test("planRowUpdate: no conflict, untouched cells are null", () => {
+  const stored = rows(STATEMENTS)[0];
+  const r = planRowUpdate(CS_HEADER, stored, { status: "paid", paid_amount: 36205 }, "t", NOW);
+  assert.equal(r.conflict, false);
+  assert.equal(r.values.length, CS_HEADER.length);
+  assert.equal(r.values[CS_HEADER.indexOf("status")], "paid");
+  assert.equal(r.values[CS_HEADER.indexOf("paid_amount")], 36205);
+  assert.equal(r.values[CS_HEADER.indexOf("updated_at")], NOW);
+  assert.equal(r.values[CS_HEADER.indexOf("statement_amount")], null);
+  assert.equal(r.values[0], null);
+});
+
+test("planRowUpdate: conflict when Sheet row changed since load", () => {
+  const stored = { ...rows(STATEMENTS)[0], updated_at: "edited-in-sheet" };
+  assert.equal(planRowUpdate(CS_HEADER, stored, { status: "paid" }, "t", NOW).conflict, true);
+});
+
+test("newRow pads and stamps updated_at", () => {
+  const v = newRow(BILLS[0], { bill_id: "bill_x", name: "Wifi", amount: 999 }, NOW);
+  assert.deepEqual(v, ["bill_x", "Wifi", 999, "", "", "", "", "", "", NOW]);
+});
+
+test("markPaidChanges: partial then paid, refs use the skill's fingerprint", () => {
+  const s = { statement_amount: "₹5,000", paid_amount: "", paid_date: "", payment_refs: "" };
+  const c1 = markPaidChanges(s, 2000, "2026-12-07");
+  assert.equal(c1.status, "partial");
+  assert.equal(c1.paid_amount, 2000);
+  assert.equal(c1.payment_refs, "2026-12-07:2000.00");
+  const c2 = markPaidChanges({ ...s, ...c1 }, 3000, "2026-12-08");
+  assert.equal(c2.status, "paid");
+  assert.equal(c2.paid_amount, 5000);
+  assert.equal(c2.paid_date, "2026-12-08");
+  assert.equal(c2.payment_refs, "2026-12-07:2000.00,2026-12-08:3000.00");
+});
+
+test("markPaidChanges: within ₹1 counts as paid; earlier date keeps later paid_date", () => {
+  const c = markPaidChanges({ statement_amount: "1000.40", paid_amount: "0", paid_date: "2026-12-09", payment_refs: "" }, 999.5, "2026-12-01");
+  assert.equal(c.status, "paid");
+  assert.equal(c.paid_date, "2026-12-09");
+});
+
+test("ACCOUNT_EDITABLE", () => {
+  assert.deepEqual(ACCOUNT_EDITABLE, ["credit_limit", "statement_day", "due_day", "annual_fee", "fee_waiver_spend", "reward_type", "active"]);
+});
+
+test("billEventInput day 31 uses month end", () => {
+  const e = billEventInput({ name: "Rent", amount: "20000", due_day: "31" }, "2027-02-10");
+  assert.equal(e.summary, "Pay Rent ₹20,000");
+  assert.equal(e.allDay, true);
+  assert.equal(e.startTime, "2027-02-28T00:00:00");
+  assert.equal(e.endTime, "2027-03-01T00:00:00");
+  assert.deepEqual(e.recurrenceData, ["RRULE:FREQ=MONTHLY;BYMONTHDAY=-1"]);
+  assert.deepEqual(e.overrideReminders, [{ method: "popup", minutes: 4320 }, { method: "popup", minutes: 1440 }]);
+  const e5 = billEventInput({ name: "Gym", amount: "1500", due_day: "5" }, "2026-12-07");
+  assert.equal(e5.startTime, "2027-01-05T00:00:00");
+  assert.deepEqual(e5.recurrenceData, ["RRULE:FREQ=MONTHLY;BYMONTHDAY=5"]);
+});
+
+test("billTaskInput ordinals", () => {
+  const t = billTaskInput({ name: "Gym", amount: "1500", due_day: "5" });
+  assert.deepEqual(t, { content: "Pay Gym ₹1,500", dueString: "every 5th", priority: "p2" });
+  assert.equal(billTaskInput({ name: "A", amount: 1, due_day: 22 }).dueString, "every 22nd");
+  assert.equal(billTaskInput({ name: "A", amount: 1, due_day: 1 }).dueString, "every 1st");
+  assert.equal(billTaskInput({ name: "A", amount: 1, due_day: 13 }).dueString, "every 13th");
+  assert.equal(billTaskInput({ name: "A", amount: 1, due_day: 30 }).dueString, "every last day");
+});
+
+test("makeId", () => {
+  assert.equal(makeId("bill", new Uint8Array([0, 1, 2, 3, 4, 5])), "bill_000102030405");
+});

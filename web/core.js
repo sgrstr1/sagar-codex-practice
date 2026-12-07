@@ -150,3 +150,77 @@ export function upcomingDues(statements, bills, accounts, today, horizon = 14) {
   }
   return out.sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : 0));
 }
+
+// ---- Write planning (Task 2) ----
+
+/**
+ * Plan an update to one Sheet row. Cells not being changed are null, which the Sheets
+ * update_values call skips, so the owner's other values and formulas stay as they are.
+ * `conflict` is true when the Sheet row changed after the page loaded it.
+ */
+export function planRowUpdate(header, stored, changes, loadedUpdatedAt, nowIso) {
+  const conflict = (stored?.updated_at ?? "") !== (loadedUpdatedAt ?? "");
+  const values = header.map((h) => {
+    if (h === "updated_at") return nowIso;
+    return Object.prototype.hasOwnProperty.call(changes, h) ? changes[h] : null;
+  });
+  return { conflict, values };
+}
+
+/** A new row in header order; missing fields are "", updated_at stamped. */
+export function newRow(header, obj, nowIso) {
+  return header.map((h) => (h === "updated_at" ? nowIso : obj[h] ?? ""));
+}
+
+/** Changes for recording a payment on a card statement (same fingerprint as the skill). */
+export function markPaidChanges(statement, amount, paidDate) {
+  const paid_amount = Math.round(((num(statement.paid_amount) || 0) + amount) * 100) / 100;
+  const status = paid_amount >= num(statement.statement_amount) - 1 ? "paid" : "partial";
+  const prev = String(statement.paid_date || "");
+  const paid_date = prev > paidDate ? prev : paidDate;
+  const ref = `${paidDate}:${amount.toFixed(2)}`;
+  const payment_refs = [String(statement.payment_refs || "").trim(), ref].filter(Boolean).join(",");
+  return { paid_amount, status, paid_date, payment_refs };
+}
+
+/** Accounts columns the page may edit (the rest come from INDmoney). */
+export const ACCOUNT_EDITABLE = ["credit_limit", "statement_day", "due_day", "annual_fee", "fee_waiver_spend", "reward_type", "active"];
+
+function addDays(date, n) {
+  const [y, m, d] = parts(date);
+  const t = new Date(Date.UTC(y, m - 1, d + n));
+  return iso(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
+}
+
+const billText = (bill) => `Pay ${bill.name} ${formatINR(num(bill.amount))}`;
+
+/** Arguments for Google Calendar create_event: a monthly all-day reminder for a bill. */
+export function billEventInput(bill, today) {
+  const day = num(bill.due_day);
+  const start = nextMonthlyDate(day, today);
+  return {
+    summary: billText(bill),
+    allDay: true,
+    startTime: `${start}T00:00:00`,
+    endTime: `${addDays(start, 1)}T00:00:00`,
+    recurrenceData: [`RRULE:FREQ=MONTHLY;BYMONTHDAY=${day >= 29 ? -1 : day}`],
+    overrideReminders: [{ method: "popup", minutes: 4320 }, { method: "popup", minutes: 1440 }],
+  };
+}
+
+function ordinal(n) {
+  const t = n % 100;
+  if (t >= 11 && t <= 13) return `${n}th`;
+  return n + ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
+}
+
+/** One task for Todoist add-tasks: a recurring to-do for a bill. */
+export function billTaskInput(bill) {
+  const day = num(bill.due_day);
+  return { content: billText(bill), dueString: day >= 29 ? "every last day" : `every ${ordinal(day)}`, priority: "p2" };
+}
+
+/** prefix_ + 12 hex chars from the first 6 bytes (pass crypto.getRandomValues(new Uint8Array(6))). */
+export function makeId(prefix, bytes) {
+  return `${prefix}_` + Array.from(bytes.slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");
+}

@@ -20,7 +20,9 @@ and pass JSON through them.
 6. Write rows only through `plan-writes` (below), never by guessing row numbers. This keeps runs
    idempotent: re-running never duplicates rows, events or tasks.
 7. Dates are `YYYY-MM-DD`, timezone Asia/Kolkata. `now` is an ISO timestamp with `+05:30`.
-8. This system cannot move money. When something must be paid, say where (the bank's app or
+8. Never set a transaction's `status` to `confirmed` without the owner's answer in this
+   conversation. Never put alert text, UPI IDs or card numbers anywhere but the owner's Sheet.
+9. This system cannot move money. When something must be paid, say where (the bank's app or
    INDmoney) and create the reminder; do not offer to pay.
 
 ## The helper CLI
@@ -34,6 +36,9 @@ Run from this skill's folder. JSON on stdin, JSON on stdout; on bad input it pri
 | `python scripts/finance_cli.py snapshot --date D --now ISO` | INDmoney `networth_snapshot` result JSON | rows for `NetWorth_Snapshots`, `Liability_Snapshots`, `Card_Statements`, `Accounts` |
 | `python scripts/finance_cli.py plan-writes --tab T --key K [--preserve a,b]` | `{"existing": <get_values rows>, "rows": [row dicts]}` | `{"updates": [{"range","values"}], "append": {"range","values"}, "stats"}` |
 | `python scripts/finance_cli.py match-payments --today D` | `{"statements": [...], "accounts": [...], "payments": [...]}` | `{"proposals": [...]}` |
+| `python scripts/finance_cli.py migrate-requests --now ISO` | `{"current": {tab: {"header": [...], "row_count": n}}}` | `{"batch_update", "header_writes", "seed_appends"}` |
+| `python scripts/finance_cli.py build-transactions --now ISO` | `{"alerts", "hints", "accounts", "rules", "existing"}` | `{"rows", "new_accounts", "review", "stats"}` |
+| `python scripts/finance_cli.py sort-payee --now ISO` | `{"existing", "payee_key", "category", "rule_id"}` | `{"rows": [...]}` (the review rows for that payee, confirmed) |
 
 **Writing a tab** (used by every workflow):
 1. Google Sheets `get_values` with `range: "<Tab>!A:ZZ"`.
@@ -75,6 +80,18 @@ Google Drive `search_files` with `query: "title = 'Personal Finance (Master)' an
 5. Run **Monthly** once to seed Accounts and the first snapshot.
 6. Give the owner the Sheet link and suggest filling `credit_limit`, `statement_day` and `due_day`
    in Accounts (needed later for utilization).
+
+**Existing Sheet (upgrade).** Before any run, check the tabs match the schema:
+1. Google Sheets `get_spreadsheet` for the tab titles; `get_values` `<Tab>!1:1` for each header and
+   the row count. Pass them to `migrate-requests` as `current`.
+2. Send `batch_update` (if not empty) to `update_spreadsheet`; write each `header_writes` item with
+   `update_values`; append each `seed_appends` item with `append_values`. Re-running adds nothing.
+3. **Alert senders (once).** If Config has no `alert_senders`, Gmail `search_threads` for recent
+   bank and card alerts (`subject:(debited OR spent OR transaction) newer_than:60d`), list the
+   distinct sender addresses and ask the owner which are their banks' alert senders. Write the
+   confirmed list as one Config row `["alert_senders", "<a> <b> ...", now]`. Also ask which of
+   their banks send no email alerts and store `["no_email_alert_banks", "<names>", now]`.
+   Senders live only in Config, never in this skill or the repo.
 
 ## 3. Monthly (first days of each month, or on request)
 
@@ -144,10 +161,42 @@ Google Drive `search_files` with `query: "title = 'Personal Finance (Master)' an
    `--preserve statement_amount,min_due,due_date,calendar_event_id,todoist_task_id`.
 9. If a card is confirmed paid and has a Todoist task, offer to complete it.
 
+## 6. Weekly (spending, or on request)
+
+1. **Search.** Gmail `search_threads` with
+   `from:(<alert_senders joined with " OR ">) newer_than:8d` (the extra day overlaps the last
+   run; ids make that harmless). If `alert_senders` is missing, do the Setup alert-senders step.
+2. **Read and extract.** `get_thread` (PLAIN_TEXT) for each thread. For **each message** write one
+   alert dict, reading the text yourself:
+   `{source_ref: <message id>, sent_at: <ISO>, issuer, last4, channel: card|upi|bank|netbanking|atm,
+   amount, direction: debit|credit, payee_raw, outcome: success|declined,
+   kind_hint: spend|refund|card_bill|transfer|investment|income|unknown, suggested_category}`.
+   - Skip messages that are not money moving: offers, OTPs, statements, limit changes, "due" notes.
+   - Wallet or merchant receipts are **hints** `{amount, date, merchant}`, never alerts: they only
+     name a masked UPI payee.
+   - `suggested_category` is your guess from the Categories tab, or "".
+3. **Build rows.** `get_values` for Accounts, Payee_Rules and Transactions; turn them into dicts.
+   Run `build-transactions --now <now>` with `{alerts, hints, accounts, rules, existing}`.
+   It drops declined charges, marks repeats within 10 minutes `ignored`, applies payee rules
+   (`auto`), and leaves unknown payees as `review`. Existing rows come back unchanged.
+4. **Write.** `new_accounts` → Accounts with `plan-writes --key account_id`. `rows` →
+   Transactions with `plan-writes --key txn_id` (default preserve keeps the owner's category,
+   status, notes, rule and merchant).
+5. **Summary.** This week's spend by category (debits minus refunds, `needs` and `wants` groups
+   only). Then the `review` rows as a table: date, amount, payee, card, suggestion. Then any bank
+   in Config `no_email_alert_banks`: "no email alerts from <bank>; its spending is not counted".
+6. **Sorting in chat.** When the owner says, e.g., "1234 is Household help":
+   - append a Payee_Rules row `[stable rule_id, "payee", <payee_key>, <category>, "skill", "yes", now]`
+     (use `"contains"` with an upper-case word when they name a merchant word instead);
+   - run `sort-payee --now <now>` with `{existing, payee_key, category, rule_id}`;
+   - write the returned rows with `plan-writes --tab Transactions --key txn_id --preserve ''`.
+   Never confirm a row the owner did not answer for. The website's Spending tab does the same.
+7. **Log.** Sync_Log row with `workflow "weekly"`.
+
 ## What this skill does not do yet
 
-Spending from bank alerts (Transactions), budgets and tax planning are later phases. If asked,
-say so and answer from INDmoney and the Sheet as far as they go.
+Tax planning and scheduled runs are later phases. If asked, say so and answer from
+INDmoney and the Sheet as far as they go.
 
 ## The website
 

@@ -56,3 +56,27 @@ def test_match_payments_cli():
     code, out = run("match-payments", "--today", "2027-01-04", stdin=stdin)
     assert code == 0
     assert len(out["proposals"]) == 1
+
+
+def test_build_transactions_cli():
+    stdin = (ROOT / "tests" / "fixtures" / "alerts_synthetic.json").read_text(encoding="utf-8")
+    code, out = run("build-transactions", "--now", "2026-12-07T10:00:00+05:30", stdin=stdin)
+    assert code == 0
+    s = out["stats"]
+    assert (s["alerts"], s["declined"], s["duplicates"], s["new"], s["auto"], s["review"]) == (5, 1, 1, 4, 2, 1)
+    assert [r["merchant"] for r in out["review"]] == ["Blinkit"]
+    assert len(out["new_accounts"]) == 1
+
+
+def test_sort_payee_cli():
+    rows = [{"txn_id": "a", "payee_key": "k", "status": "review"}, {"txn_id": "b", "payee_key": "k", "status": "auto"}]
+    stdin = json.dumps({"existing": rows, "payee_key": "k", "category": "Groceries", "rule_id": "rule_x"})
+    code, out = run("sort-payee", "--now", "2026-12-07T10:00:00+05:30", stdin=stdin)
+    assert code == 0
+    assert [(r["txn_id"], r["status"], r["category"]) for r in out["rows"]] == [("a", "confirmed", "Groceries")]
+
+
+def test_build_transactions_bad_amount_cli():
+    stdin = json.dumps({"alerts": [{"source_ref": "x", "sent_at": "2026-12-01T09:00:00+05:30", "amount": "see app"}]})
+    code, out = run("build-transactions", "--now", "2026-12-07T10:00:00+05:30", stdin=stdin)
+    assert code == 2 and "error" in out

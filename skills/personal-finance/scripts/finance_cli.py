@@ -8,6 +8,8 @@ Commands:
                                          {"existing": [[...]], "rows": [{...}]} -> updates/appends
   match-payments --today D              {"statements", "accounts", "payments"} -> {"proposals": [...]}
   migrate-requests --now ISO             {"current": {tab: {"header", "row_count"}}} -> tabs/columns/seeds to add
+  build-transactions --now ISO           {"alerts", "hints", "accounts", "rules", "existing"} -> rows/new_accounts/review/stats
+  sort-payee --now ISO                   {"existing", "payee_key", "category", "rule_id"} -> {"rows": [...]}
 On bad input: prints {"error": "..."} and exits with code 2.
 """
 import argparse
@@ -22,6 +24,7 @@ from finance_core.indmoney import (  # noqa: E402
 from finance_core.migrate import migrate_requests  # noqa: E402
 from finance_core.payments import match_payments  # noqa: E402
 from finance_core.schema import load_schema, setup_requests  # noqa: E402
+from finance_core.transactions import build_transactions, sort_payee  # noqa: E402
 from finance_core.writes import plan_writes  # noqa: E402
 
 
@@ -60,6 +63,17 @@ def cmd_migrate_requests(args) -> dict:
     return migrate_requests(load_schema(), data["current"], seeds, args.now)
 
 
+def cmd_build_transactions(args) -> dict:
+    data = _read_stdin()
+    return build_transactions(data["alerts"], data.get("hints", []), data.get("accounts", []),
+                              data.get("rules", []), data.get("existing", []), args.now)
+
+
+def cmd_sort_payee(args) -> dict:
+    data = _read_stdin()
+    return {"rows": sort_payee(data["existing"], data["payee_key"], data["category"], data.get("rule_id", ""), args.now)}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -80,6 +94,10 @@ def build_parser() -> argparse.ArgumentParser:
     mig = sub.add_parser("migrate-requests")
     mig.add_argument("--now", required=True)
     mig.set_defaults(func=cmd_migrate_requests)
+    for name, func in (("build-transactions", cmd_build_transactions), ("sort-payee", cmd_sort_payee)):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("--now", required=True)
+        cmd.set_defaults(func=func)
     return parser
 
 

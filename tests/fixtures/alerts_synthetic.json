@@ -1,0 +1,18 @@
+{
+  "alerts": [
+    {"source_ref": "fx1", "sent_at": "2026-12-01T09:00:00+05:30", "issuer": "Testbank", "last4": "1111", "channel": "card",
+     "amount": "INR 1,250.00", "direction": "debit", "payee_raw": "SWIGGY INSTAMART BLR", "outcome": "success", "kind_hint": "spend", "suggested_category": ""},
+    {"source_ref": "fx2", "sent_at": "2026-12-01T09:03:00+05:30", "issuer": "Testbank", "last4": "1111", "channel": "card",
+     "amount": "1250", "direction": "debit", "payee_raw": "SWIGGY INSTAMART BLR", "outcome": "success", "kind_hint": "spend", "suggested_category": ""},
+    {"source_ref": "fx3", "sent_at": "2026-12-02T12:00:00+05:30", "issuer": "Testbank", "last4": "1111", "channel": "card",
+     "amount": "499", "direction": "debit", "payee_raw": "SOME STORE", "outcome": "declined", "kind_hint": "spend", "suggested_category": ""},
+    {"source_ref": "fx4", "sent_at": "2026-12-03T20:00:00+05:30", "issuer": "Otherbank", "last4": "9999", "channel": "upi",
+     "amount": "847", "direction": "debit", "payee_raw": "*****9876@paytm", "outcome": "success", "kind_hint": "spend", "suggested_category": "Groceries"},
+    {"source_ref": "fx5", "sent_at": "2026-12-05T08:00:00+05:30", "issuer": "Otherbank", "last4": "9999", "channel": "netbanking",
+     "amount": "20000", "direction": "debit", "payee_raw": "TESTBANK CARD", "outcome": "success", "kind_hint": "card_bill", "suggested_category": ""}
+  ],
+  "hints": [{"amount": 847, "date": "2026-12-04", "merchant": "Blinkit"}],
+  "accounts": [{"account_id": "card_t", "type": "card", "issuer": "Testbank", "last4": "1111"}],
+  "rules": [{"rule_id": "rule_si", "match_type": "contains", "pattern": "SWIGGY INSTAMART", "category": "Groceries", "active": "yes"}],
+  "existing": []
+}

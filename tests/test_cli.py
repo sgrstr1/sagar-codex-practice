@@ -28,7 +28,7 @@ def test_snapshot_cli_end_to_end():
 def test_setup_requests_cli():
     code, out = run("setup-requests")
     assert code == 0
-    assert len(out["headers"]) == 12
+    assert len(out["headers"]) == 13
 
 
 def test_plan_writes_cli():

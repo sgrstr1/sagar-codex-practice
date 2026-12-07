@@ -52,4 +52,11 @@ def migrate_requests(schema: dict[str, list[str]], current: dict[str, dict], see
             values = _seed_rows(tab, header, seeds, now)
             if values:
                 seed_appends.append({"range": f"{tab}!A1", "values": values})
+        elif tab == "Categories" and state is not None and "names" in state:
+            # Top up seed categories added in later phases, leaving the owner's own rows alone.
+            have = {str(n).strip() for n in state.get("names") or []}
+            missing = {"Categories": [c for c in seeds.get("Categories", []) if c[0] not in have]}
+            values = _seed_rows(tab, header, missing, now)
+            if values:
+                seed_appends.append({"range": f"{tab}!A1", "values": values})
     return {"batch_update": batch, "header_writes": header_writes, "seed_appends": seed_appends}

@@ -75,6 +75,14 @@
   [
    "Income",
    "not_spending"
+  ],
+  [
+   "Loan EMI",
+   "not_spending"
+  ],
+  [
+   "Fees & interest",
+   "needs"
   ]
  ],
  "Payee_Rules": [

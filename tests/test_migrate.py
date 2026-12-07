@@ -29,7 +29,7 @@ def test_appends_missing_columns_after_existing():
     current = full_current(schema)
     current["Transactions"] = {"header": OLD_TXN, "row_count": 40}
     out = migrate_requests(schema, current, SEEDS, NOW)
-    assert out["header_writes"] == [{"range": "Transactions!M1", "values": [["payee_key", "rule_id"]]}]
+    assert out["header_writes"] == [{"range": "Transactions!M1", "values": [["payee_key", "rule_id", "statement_ref"]]}]
     assert out["batch_update"] == [] and out["seed_appends"] == []
 
 
@@ -42,7 +42,7 @@ def test_seeds_only_empty_tabs():
     assert len(out["seed_appends"]) == 1
     app = out["seed_appends"][0]
     assert app["range"] == "Categories!A1"
-    assert len(app["values"]) == 19
+    assert len(app["values"]) == 21
     assert app["values"][0][2:] == ["", NOW]
 
 
@@ -68,3 +68,29 @@ def test_seed_rules_longest_first_patterns_present():
     assert ("SWIGGY INSTAMART", "Groceries") in rules
     assert ("SWIGGY", "Food delivery & dining") in rules
     assert {c[1] for c in SEEDS["Categories"]} == {"needs", "wants", "not_spending"}
+
+
+def test_tops_up_missing_seed_categories():
+    schema = load_schema()
+    current = full_current(schema)
+    names = [c for c, _ in SEEDS["Categories"] if c not in ("Loan EMI", "Fees & interest")]
+    current["Categories"] = {"header": schema["Categories"], "row_count": len(names), "names": names}
+    out = migrate_requests(schema, current, SEEDS, NOW)
+    app = [a for a in out["seed_appends"] if a["range"] == "Categories!A1"][0]
+    assert [r[:2] for r in app["values"]] == [["Loan EMI", "not_spending"], ["Fees & interest", "needs"]]
+
+
+def test_no_top_up_without_names():
+    schema = load_schema()
+    out = migrate_requests(schema, full_current(schema), SEEDS, NOW)
+    assert out["seed_appends"] == []
+
+
+def test_new_statement_columns_appended():
+    schema = load_schema()
+    current = full_current(schema)
+    del current["Statement_Files"]
+    current["Transactions"]["header"] = [c for c in schema["Transactions"] if c != "statement_ref"]
+    out = migrate_requests(schema, current, SEEDS, NOW)
+    assert {"range": "Transactions!O1", "values": [["statement_ref"]]} in out["header_writes"]
+    assert any(r["addSheet"]["properties"]["title"] == "Statement_Files" for r in out["batch_update"])

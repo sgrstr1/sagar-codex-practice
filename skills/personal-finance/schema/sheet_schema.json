@@ -54,6 +54,7 @@
     "notes",
     "payee_key",
     "rule_id",
+    "statement_ref",
     "updated_at"
   ],
   "Categories": [
@@ -71,6 +72,21 @@
     "active",
     "updated_at"
   ],
+  "Statement_Files": [
+    "file_id",
+    "account_id",
+    "kind",
+    "period_start",
+    "period_end",
+    "statement_date",
+    "statement_id",
+    "lines",
+    "matched",
+    "added",
+    "status",
+    "message",
+    "updated_at"
+  ],
   "Card_Statements": [
     "statement_id",
     "card_id",
@@ -84,6 +100,11 @@
     "calendar_event_id",
     "todoist_task_id",
     "payment_refs",
+    "statement_date",
+    "period_start",
+    "period_end",
+    "source",
+    "source_ref",
     "updated_at"
   ],
   "Bills": [

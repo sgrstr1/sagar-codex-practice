@@ -1,0 +1,150 @@
+// Browser smoke tests for web/index.html with a fake window.claude (no real connectors).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { NW, LI, ACCOUNTS, STATEMENTS, BILLS } from "./fixtures.mjs";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
+
+const FIX = {
+  Config: [["key", "value", "updated_at"], ["tax_regime", "new", "t"]],
+  Accounts: ACCOUNTS, NetWorth_Snapshots: NW, Liability_Snapshots: LI, Card_Statements: STATEMENTS,
+  Bills: [...BILLS, ["bill_power", "Electricity", "1800", "monthly", "12", "", "", "", "yes", "t"]],
+};
+const IND = {
+  total_networth: 241403, total_current_value: 378000, total_invested: 170000,
+  investments: [{ asset_type: "MF", invested_value: 120000, current_value: 130000 }],
+  liabilities: { total: 136597 },
+};
+
+// Runs in the page. `cfg` = {fix, ind, indError, conflict}.
+function fakeClaude(cfg) {
+  const calls = (window.__calls = []);
+  const tabOf = (range) => range.split("!")[0];
+  const mcp = {
+    watchTool(server, tool, input, handler) {
+      calls.push({ kind: "watch", server, tool, input });
+      setTimeout(() => {
+        if (server === "INDmoney") {
+          if (cfg.indError) handler({ type: "error", error: { code: cfg.indError, server, message: "x" } });
+          else handler({ type: "data", result: { payload: { result: JSON.stringify(cfg.ind) } } });
+        } else handler({ type: "data", result: { payload: { range: input.range, values: cfg.fix[tabOf(input.range)] } } });
+      }, 0);
+      return () => {};
+    },
+    async callTool(server, tool, input, opts) {
+      calls.push({ kind: "call", server, tool, input, opts });
+      if (tool === "get_values") {
+        const n = Number(input.range.match(/A(\d+):/)[1]);
+        const row = [...cfg.fix[tabOf(input.range)][n - 1]];
+        if (cfg.conflict) row[row.length - 1] = "changed-in-sheet";
+        return { payload: { range: input.range, values: [row] } };
+      }
+      if (tool === "create_event") return { payload: { id: "evt_1" } };
+      if (tool === "add-tasks") return { payload: { tasks: [{ id: "task_1" }] } };
+      return { payload: { status: "success" } };
+    },
+    async invalidate(server) { calls.push({ kind: "invalidate", server }); },
+    async listTools() { return { servers: [] }; },
+  };
+  const db = { doc: () => ({ get: async () => ({ exists: true, data: () => ({ sheetId: "sheet_test" }) }), set: async () => {} }) };
+  const user = { id: async () => "u1" };
+  window.claude = { use: async (n) => ({ mcp, db, user }[n] ?? null) };
+}
+
+let server, browser, base;
+before(async () => {
+  server = http.createServer(async (req, res) => {
+    const p = path.join(WEB, decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/$/, "/index.html"));
+    try {
+      const body = await readFile(p);
+      res.writeHead(200, { "content-type": p.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8" });
+      res.end(body);
+    } catch { res.writeHead(404); res.end(); }
+  });
+  await new Promise((r) => server.listen(0, r));
+  base = `http://127.0.0.1:${server.address().port}/`;
+  browser = await chromium.launch();
+});
+after(async () => { await browser?.close(); server?.close(); });
+
+async function open(cfg = {}, viewport = { width: 1100, height: 900 }) {
+  const page = await browser.newPage({ viewport });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.clock.setFixedTime(new Date("2026-12-07T10:00:00"));
+  await page.addInitScript(fakeClaude, { fix: FIX, ind: IND, ...cfg });
+  await page.goto(base + (cfg.hash || ""));
+  await page.waitForSelector("[data-ready]");
+  return { page, errors };
+}
+const calls = (page) => page.evaluate(() => window.__calls);
+
+test("smoke: overview renders", async () => {
+  const { page, errors } = await open();
+  assert.match(await page.textContent("h1"), /₹2,41,403/);
+  const dues = await page.$$eval(".due", (els) => els.map((e) => e.textContent));
+  assert.equal(dues.length, 2);
+  assert.match(dues[0], /HDFC/);
+  assert.match(dues[1], /Electricity/);
+  assert.equal(await page.$eval(".due", (e) => e.classList.contains("overdue")), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("smoke: mark paid writes nulls", async () => {
+  const { page } = await open({ hash: "#cards" });
+  await page.click('[data-act="pay"][data-id="card_a"]');
+  await page.fill('#dlg [name="amount"]', "2000");
+  await page.click('#dlg [type="submit"]');
+  await page.waitForFunction(() => window.__calls.some((c) => c.tool === "update_values"));
+  const c = await calls(page);
+  const reread = c.find((x) => x.kind === "call" && x.tool === "get_values");
+  assert.equal(reread.input.range, "Card_Statements!A2:ZZ2");
+  assert.equal(reread.opts.cache, false);
+  const up = c.find((x) => x.tool === "update_values");
+  assert.equal(up.input.range, "Card_Statements!A2");
+  const h = STATEMENTS[0], v = up.input.values[0];
+  assert.equal(v[h.indexOf("statement_amount")], null);
+  assert.equal(v[h.indexOf("status")], "partial");
+  assert.equal(v[h.indexOf("payment_refs")], "2026-12-07:2000.00");
+  assert.ok(c.some((x) => x.kind === "invalidate" && x.server === "Google Sheets"));
+  await page.close();
+});
+
+test("smoke: conflict shows dialog", async () => {
+  const { page } = await open({ hash: "#cards", conflict: true });
+  await page.click('[data-act="pay"][data-id="card_a"]');
+  await page.click('#dlg [type="submit"]');
+  await page.waitForSelector("#conflict[open]");
+  assert.ok(!(await calls(page)).some((x) => x.tool === "update_values"));
+  assert.match(await page.textContent("#conflict"), /changed-in-sheet|status/);
+  await page.click('#conflict [value="mine"]');
+  await page.waitForFunction(() => window.__calls.some((c) => c.tool === "update_values"));
+  await page.close();
+});
+
+test("smoke: INDmoney not connected", async () => {
+  const { page } = await open({ indError: "server_not_connected" });
+  assert.match(await page.textContent("body"), /Add INDmoney in claude\.ai Settings → Connectors/);
+  assert.match(await page.textContent("h1"), /₹2,41,403/); // falls back to the Sheet snapshot
+  await page.goto(base + "#cards");
+  await page.waitForSelector("[data-ready]");
+  assert.match(await page.textContent("main"), /HDFC •• 3160/);
+  await page.close();
+});
+
+test("smoke: no horizontal scroll at 400px", async () => {
+  for (const hash of ["", "#net-worth", "#cards", "#bills", "#options"]) {
+    const { page } = await open({ hash }, { width: 400, height: 800 });
+    const w = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(w <= 400, `${hash || "#overview"} is ${w}px wide`);
+    await page.close();
+  }
+});

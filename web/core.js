@@ -224,3 +224,18 @@ export function billTaskInput(bill) {
 export function makeId(prefix, bytes) {
   return `${prefix}_` + Array.from(bytes.slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+/** Manual assets (source "manual"): the latest value of each, carried forward until edited. */
+export function manualAssets(nwRows) {
+  const latest = new Map();
+  for (const r of nwRows || []) {
+    if (String(r.source).toLowerCase() !== "manual") continue;
+    const prev = latest.get(r.asset_class);
+    if (!prev || r.snapshot_date >= prev.snapshot_date) latest.set(r.asset_class, r);
+  }
+  const items = [...latest.values()]
+    .map((r) => ({ asset_class: r.asset_class, current_value: num(r.current_value), invested: num(r.invested), date: r.snapshot_date, _row: r._row }))
+    .sort((a, b) => b.current_value - a.current_value);
+  const total = items.reduce((s, i) => s + (Number.isNaN(i.current_value) ? 0 : i.current_value), 0);
+  return { total, items };
+}

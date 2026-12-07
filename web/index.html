@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Personal Finance</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: work. A money tool read like a newspaper graphics desk: finding first, figures, chart, then what to pay.
+   IDEA: a Swiss railway departures timetable; every due date is a departure.
+   PICTURE: the net-worth line beside the "departures" list, with days-left hanging large in the left column.
+   COLOUR and TYPE: white, black, one grey, signal red #e4002b only for trouble. Archivo 800 at width 112 for figures, Archivo for text.
+   LAYOUT: strict left edge, thick top rule, figures row, chart + timetable side by side above 900px, stacked below. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#000,#f2f2f2);--grey:light-dark(#686868,#a0a0a0);
+  --rule:light-dark(#dcdcdc,#2e2e2e);--soft:light-dark(#f3f3f3,#1a1a1a);--red:light-dark(#e4002b,#ff4d67)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,48px) max(5vw,16px);max-width:1240px;margin:0 auto}
+header{border-top:10px solid var(--ink)}header.band{padding-bottom:0}main.band{padding-top:8px}
+h1,h2,.big,.fig-n{font-stretch:112%;font-weight:800;letter-spacing:-.01em}
+h1{font-size:clamp(28px,4.6vw,48px);line-height:1.05;margin:0 0 10px;text-wrap:balance}
+h2{font-size:22px;line-height:1.15;margin:0 0 12px}
+.sub{color:var(--grey);font-size:14px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+nav{display:flex;flex-wrap:wrap;gap:4px;border-bottom:3px solid var(--ink);margin-top:18px}
+nav a{color:var(--ink);text-decoration:none;padding:10px 14px;min-height:44px;font-weight:600;border-bottom:4px solid transparent;margin-bottom:-3px}
+nav a[aria-current=page]{border-color:var(--red)}
+nav a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border-top:1px solid var(--ink);margin-bottom:28px}
+.figs>div{padding:12px 16px 14px 0;border-bottom:1px solid var(--rule)}
+.lbl{font-size:13px;color:var(--grey)}
+.fig-n{font-size:clamp(24px,3.2vw,34px);line-height:1.1;white-space:nowrap}
+.two{display:grid;gap:32px}
+@media(min-width:900px){.two{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.due{display:grid;grid-template-columns:5.2em minmax(0,1fr) auto;gap:4px 14px;padding:12px 0;border-top:1px solid var(--rule);align-items:baseline}
+.due .big{font-size:34px;line-height:1;text-align:right}
+.due .big small{display:block;font-size:12px;font-weight:500;font-stretch:100%;color:var(--grey)}
+.due.overdue .big,.trouble{color:var(--red)}
+.amt,td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.note{font-size:14px;color:var(--grey);margin:8px 0}
+.err{border-left:4px solid var(--red);padding:8px 12px;margin:10px 0;background:var(--soft);font-size:15px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-size:13px;color:var(--grey);font-weight:600;text-align:left;padding:8px 8px 8px 0;border-bottom:2px solid var(--ink)}
+td{padding:10px 8px 10px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th.n{text-align:right}
+.bar{height:8px;background:var(--soft);margin-top:6px}.bar i{display:block;height:100%;background:var(--ink)}
+.bar.hot i{background:var(--red)}
+.cards{display:grid;gap:0;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));border-top:3px solid var(--ink)}
+.card{padding:16px 18px 18px 0;border-bottom:1px solid var(--rule)}
+.card .big{font-size:30px;line-height:1.1}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button.primary{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.5;cursor:progress}
+input,select{font:inherit;font-size:16px;min-height:44px;width:100%;padding:8px 10px;border:2px solid var(--grey);background:var(--bg);color:var(--ink)}
+dialog{border:0;border-top:10px solid var(--ink);padding:24px;width:min(520px,94vw);background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgb(0 0 0/.5)}
+label{display:block;margin:0 0 14px;font-size:14px;font-weight:600}
+label input,label select{margin-top:4px;font-weight:400}
+#msg{min-height:1.5em;margin:10px 0 6px}
+.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--grey)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .4s ease-out}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+  <h1 id="title">Personal finance</h1>
+  <div class="sub"><span id="sync">Connecting to your Sheet and INDmoney…</span><button id="refresh" type="button">Refresh</button></div>
+  <nav aria-label="Sections">
+    <a href="#overview">Overview</a><a href="#net-worth">Net worth</a><a href="#cards">Credit cards</a><a href="#bills">Bills</a><a href="#options">Sheet and targets</a>
+  </nav>
+  <p id="msg" role="status" aria-live="polite" class="note"></p>
+</header>
+<main class="band" id="main"><p class="note">Loading…</p></main>
+<dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>
+<dialog id="conflict"><form method="dialog" id="conflictForm"></form></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

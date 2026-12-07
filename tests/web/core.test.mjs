@@ -191,3 +191,19 @@ test("billTaskInput ordinals", () => {
 test("makeId", () => {
   assert.equal(makeId("bill", new Uint8Array([0, 1, 2, 3, 4, 5])), "bill_000102030405");
 });
+
+// ---- Task 3 addition: manual assets are carried forward, not a snapshot of their own ----
+import { manualAssets } from "../../web/core.js";
+
+test("manualAssets: latest value per asset, kept out of INDmoney snapshot views", () => {
+  const nw = [...NW,
+    ["m1", "2026-11-01", "Gold at home", "", "80000", "manual", "t"],
+    ["m2", "2026-12-08", "Gold at home", "", "90000", "manual", "t"],
+    ["m3", "2026-12-08", "Cash", "", "₹5,000", "manual", "t"]];
+  const m = manualAssets(rows(nw));
+  assert.equal(m.total, 95000);
+  assert.deepEqual(m.items.map((i) => [i.asset_class, i.current_value, i.date]),
+    [["Gold at home", 90000, "2026-12-08"], ["Cash", 5000, "2026-12-08"]]);
+  const auto = rows(nw).filter((r) => r.source !== "manual");
+  assert.equal(latestSnapshot(auto).date, "2026-12-07");
+});

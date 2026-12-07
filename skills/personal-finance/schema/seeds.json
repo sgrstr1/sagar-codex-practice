@@ -1,0 +1,237 @@
+{
+ "Categories": [
+  [
+   "Groceries",
+   "needs"
+  ],
+  [
+   "Rent",
+   "needs"
+  ],
+  [
+   "Utilities",
+   "needs"
+  ],
+  [
+   "Fuel & transport",
+   "needs"
+  ],
+  [
+   "Health",
+   "needs"
+  ],
+  [
+   "Insurance",
+   "needs"
+  ],
+  [
+   "Household help",
+   "needs"
+  ],
+  [
+   "Education",
+   "needs"
+  ],
+  [
+   "Food delivery & dining",
+   "wants"
+  ],
+  [
+   "Shopping",
+   "wants"
+  ],
+  [
+   "Entertainment",
+   "wants"
+  ],
+  [
+   "Travel",
+   "wants"
+  ],
+  [
+   "Personal care",
+   "wants"
+  ],
+  [
+   "Gifts",
+   "wants"
+  ],
+  [
+   "Other",
+   "wants"
+  ],
+  [
+   "Card bill payment",
+   "not_spending"
+  ],
+  [
+   "Transfer to self",
+   "not_spending"
+  ],
+  [
+   "Investments",
+   "not_spending"
+  ],
+  [
+   "Income",
+   "not_spending"
+  ]
+ ],
+ "Payee_Rules": [
+  [
+   "contains",
+   "DMART",
+   "Groceries"
+  ],
+  [
+   "contains",
+   "BLINKIT",
+   "Groceries"
+  ],
+  [
+   "contains",
+   "ZEPTO",
+   "Groceries"
+  ],
+  [
+   "contains",
+   "BIGBASKET",
+   "Groceries"
+  ],
+  [
+   "contains",
+   "SWIGGY INSTAMART",
+   "Groceries"
+  ],
+  [
+   "contains",
+   "SWIGGY",
+   "Food delivery & dining"
+  ],
+  [
+   "contains",
+   "ZOMATO",
+   "Food delivery & dining"
+  ],
+  [
+   "contains",
+   "UBER",
+   "Fuel & transport"
+  ],
+  [
+   "contains",
+   "OLA",
+   "Fuel & transport"
+  ],
+  [
+   "contains",
+   "RAPIDO",
+   "Fuel & transport"
+  ],
+  [
+   "contains",
+   "IRCTC",
+   "Fuel & transport"
+  ],
+  [
+   "contains",
+   "AIRTEL",
+   "Utilities"
+  ],
+  [
+   "contains",
+   "JIO",
+   "Utilities"
+  ],
+  [
+   "contains",
+   "BESCOM",
+   "Utilities"
+  ],
+  [
+   "contains",
+   "ELECTRICITY",
+   "Utilities"
+  ],
+  [
+   "contains",
+   "GAS",
+   "Utilities"
+  ],
+  [
+   "contains",
+   "AMAZON",
+   "Shopping"
+  ],
+  [
+   "contains",
+   "FLIPKART",
+   "Shopping"
+  ],
+  [
+   "contains",
+   "MYNTRA",
+   "Shopping"
+  ],
+  [
+   "contains",
+   "NETFLIX",
+   "Entertainment"
+  ],
+  [
+   "contains",
+   "SPOTIFY",
+   "Entertainment"
+  ],
+  [
+   "contains",
+   "HOTSTAR",
+   "Entertainment"
+  ],
+  [
+   "contains",
+   "LIFE INSURANCE",
+   "Insurance"
+  ],
+  [
+   "contains",
+   "CRED",
+   "Card bill payment"
+  ],
+  [
+   "contains",
+   "CREDIT CARD",
+   "Card bill payment"
+  ],
+  [
+   "contains",
+   "BILLDESK CC",
+   "Card bill payment"
+  ],
+  [
+   "contains",
+   "ZERODHA",
+   "Investments"
+  ],
+  [
+   "contains",
+   "GROWW",
+   "Investments"
+  ],
+  [
+   "contains",
+   "INDMONEY",
+   "Investments"
+  ],
+  [
+   "contains",
+   "KFINTECH",
+   "Investments"
+  ],
+  [
+   "contains",
+   "NPS",
+   "Investments"
+  ]
+ ]
+}

@@ -67,3 +67,12 @@ def test_default_preserve_for_card_statements():
     new = [{"statement_id": "s1", "statement_amount": 4000, "status": "due", "updated_at": "t1"}]
     out = plan_writes("Card_Statements", existing, new, "statement_id")
     assert out["updates"][0]["values"] == [["s1", None, None, "t1"]]
+
+
+def test_transactions_default_preserve():
+    header = ["txn_id", "category", "status", "notes", "amount", "updated_at"]
+    existing = [header, ["t1", "Groceries", "confirmed", "mine", "100", "t0"]]
+    new = [{"txn_id": "t1", "category": "", "status": "review", "notes": "", "amount": 100, "updated_at": "t9"}]
+    vals = plan_writes("Transactions", existing, new, "txn_id")["updates"][0]["values"][0]
+    assert vals[1] is None and vals[2] is None and vals[3] is None
+    assert vals[4] == 100

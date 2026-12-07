@@ -7,6 +7,7 @@ Commands:
   plan-writes --tab T --key K [--preserve a,b]
                                          {"existing": [[...]], "rows": [{...}]} -> updates/appends
   match-payments --today D              {"statements", "accounts", "payments"} -> {"proposals": [...]}
+  migrate-requests --now ISO             {"current": {tab: {"header", "row_count"}}} -> tabs/columns/seeds to add
 On bad input: prints {"error": "..."} and exits with code 2.
 """
 import argparse
@@ -18,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from finance_core.indmoney import (  # noqa: E402
     account_rows_from_cards, card_statement_rows, liability_rows, networth_rows)
+from finance_core.migrate import migrate_requests  # noqa: E402
 from finance_core.payments import match_payments  # noqa: E402
 from finance_core.schema import load_schema, setup_requests  # noqa: E402
 from finance_core.writes import plan_writes  # noqa: E402
@@ -52,6 +54,12 @@ def cmd_match_payments(args) -> dict:
     return {"proposals": match_payments(data["statements"], data["accounts"], data["payments"], args.today)}
 
 
+def cmd_migrate_requests(args) -> dict:
+    data = _read_stdin()
+    seeds = json.loads((Path(__file__).resolve().parents[1] / "schema" / "seeds.json").read_text(encoding="utf-8"))
+    return migrate_requests(load_schema(), data["current"], seeds, args.now)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -69,6 +77,9 @@ def build_parser() -> argparse.ArgumentParser:
     match = sub.add_parser("match-payments")
     match.add_argument("--today", required=True)
     match.set_defaults(func=cmd_match_payments)
+    mig = sub.add_parser("migrate-requests")
+    mig.add_argument("--now", required=True)
+    mig.set_defaults(func=cmd_migrate_requests)
     return parser
 
 

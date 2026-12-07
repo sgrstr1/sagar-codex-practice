@@ -13,6 +13,8 @@ DEFAULT_PRESERVE: dict[str, tuple[str, ...]] = {
                  "reward_type", "active"),
     "Card_Statements": ("statement_amount", "min_due", "due_date", "status", "paid_amount",
                         "paid_date", "payment_refs", "calendar_event_id", "todoist_task_id"),
+    # Owner edits (sorting, notes, renamed payee) survive weekly re-runs.
+    "Transactions": ("category", "status", "notes", "rule_id", "merchant"),
 }
 
 

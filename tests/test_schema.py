@@ -32,9 +32,9 @@ def test_setup_requests_shape():
     assert first["properties"]["title"] == "Config"
     assert first["properties"]["gridProperties"]["frozenRowCount"] == 1
     adds = [r["addSheet"] for r in reqs[1:]]
-    assert len(adds) == 10
+    assert len(adds) == 11
     assert all(a["properties"]["gridProperties"]["frozenRowCount"] == 1 for a in adds)
-    assert len(out["headers"]) == 11
+    assert len(out["headers"]) == 12
     assert out["headers"][1] == {"range": "Accounts!A1", "values": [schema["Accounts"]]}
 
 

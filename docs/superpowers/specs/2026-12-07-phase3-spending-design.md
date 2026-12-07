@@ -1,7 +1,7 @@
 # Phase 3: Spending — Design
 
 Date: 2026-12-07
-Status: Draft for owner approval
+Status: Approved by owner 2026-12-07 (with the "Night" visual redesign, section 7a)
 Parent design: `2026-12-07-personal-finance-system-design.md` (sections 6–9)
 
 ## 1. Intent
@@ -226,6 +226,51 @@ confirms them. They live only in the Sheet, never in the repo.
   No new connectors or tools are declared.
 - **Writes:** existing `saveRow` / `appendRow`, with the same conflict check and Sync_Log.
 
+## 7a. Visual redesign of the whole website: "Night" (chosen by owner)
+
+The owner found the Phase 2 page too plain ("need modern view with graphics"). They compared
+three directions on a mockup page with sample data and chose **Night**: a dark fintech-app look.
+It applies to every tab, the new Spending tab included.
+
+**Look**
+- Ground `#0a0e14`; tiles `#121821` with a 22px radius; inner panels `#18202b`; lines `#222c39`.
+- Text `#eef2f7`, muted `#8b97a8`.
+- Series colours: `#2dd4a7` (mint, also "good / up"), `#4f8cff`, `#f5b84b`, `#ff7a8a`, `#a78bfa`, `#5eead4`.
+- Trouble: `#ff6b7d` (overdue, over budget, high utilization).
+- Type: Plus Jakarta Sans (Google Fonts), 400–800.
+- One palette in both themes. The page is dark whatever the viewer's theme setting, because a
+  dark look was chosen.
+- Layout:
+  - a 12-column "bento" grid of rounded tiles, one column under 900px;
+  - pill-shaped tab navigation;
+  - the finding stays the page title.
+
+**Graphics**
+
+| Where | Graphic |
+|---|---|
+| Overview: net worth | Large figure, change chip (▲/▼ ₹ and %), smooth area chart with gradient fill over all snapshots, three inner stat panels (investments, you owe, invested) |
+| Overview / Net worth: allocation | Donut ring with total in the centre and a legend with %; target drift shown in the Net worth tab |
+| Overview / Spending: budget | Ring showing % of the month's budget used; per category: icon tile, bar, budget marker, "over" chip |
+| Overview: dues | Timeline rows with a day-count badge (red badge when late) and reminder status |
+| Credit cards | Card faces (gradient per card, last 4, outstanding, bill status pill) with a utilization ring, amber above 30% |
+| Spending: To sort | Highlighted strip with the count and a "Sort now" button that opens the queue |
+
+**Card colours:** assigned from a fixed gradient list by card order, so no bank branding is used.
+
+**Category icons:** a small built-in SVG set (cart, bowl, home, car, bag, bolt, heart, shield,
+plane, gift, book, dots), mapped by category name, with a generic icon for others.
+
+**Unchanged**
+- Everything functional from Phase 2: data sources, two-way sync, conflict dialog, error
+  messages, edit dialogs. The dialogs are restyled to match.
+- Accessibility: 44px targets, visible focus, 16px inputs, text as text (no data in images).
+- Reduced motion turns off the chart and bar animations.
+- No horizontal scroll at 400px.
+
+**Tests:** the existing smoke tests keep passing. Selectors stay stable (`data-act`, `.due`,
+`#dlg`, `#conflict`, `[data-ready]`).
+
 ## 8. Constraints and risks
 
 | Risk | Handling |
@@ -272,3 +317,4 @@ confirms them. They live only in the Sheet, never in the repo.
 - Duplicates are marked "ignored", not deleted, so you can undo.
 - Budgets start blank; suggestions appear after one full month.
 - The weekly run is on request until Phase 5 schedules it.
+- Night is dark in both themes; card faces use neutral gradients, not bank brand colours.

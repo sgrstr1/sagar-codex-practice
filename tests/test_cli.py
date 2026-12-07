@@ -42,3 +42,17 @@ def test_bad_json_reports_error():
     code, out = run("snapshot", "--date", "2027-01-31", "--now", "x", stdin="not json")
     assert code == 2
     assert "error" in out
+
+
+def test_match_payments_cli():
+    snap = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    _, rows = run("snapshot", "--date", "2027-01-31", "--now", "t", stdin=json.dumps(snap))
+    stdin = json.dumps({
+        "statements": rows["Card_Statements"],
+        "accounts": rows["Accounts"],
+        "payments": [{"source_ref": "m1", "last4": "1111", "issuer": "Alpha",
+                      "amount": 5000, "paid_date": "2027-01-03"}],
+    })
+    code, out = run("match-payments", "--today", "2027-01-04", stdin=stdin)
+    assert code == 0
+    assert len(out["proposals"]) == 1

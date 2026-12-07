@@ -5,7 +5,7 @@
   "Liability_Snapshots": ["snapshot_id", "snapshot_date", "account_id", "kind", "name", "outstanding", "emi", "source", "updated_at"],
   "Transactions": ["txn_id", "txn_date", "amount", "direction", "account_id", "merchant", "category", "source", "source_ref", "status", "notes", "updated_at"],
   "Categories": ["category", "group", "monthly_budget", "updated_at"],
-  "Card_Statements": ["statement_id", "card_id", "due_month", "statement_amount", "min_due", "due_date", "paid_amount", "paid_date", "status", "calendar_event_id", "todoist_task_id", "updated_at"],
+  "Card_Statements": ["statement_id", "card_id", "due_month", "statement_amount", "min_due", "due_date", "paid_amount", "paid_date", "status", "calendar_event_id", "todoist_task_id", "payment_refs", "updated_at"],
   "Bills": ["bill_id", "name", "amount", "frequency", "due_day", "account_id", "calendar_event_id", "todoist_task_id", "active", "updated_at"],
   "Tax_Rules": ["rule_id", "fy", "regime", "item", "section_ref", "annual_limit", "source_url", "verified_on", "updated_at"],
   "Tax_Tracker": ["item_id", "fy", "item", "planned", "actual", "proof_drive_link", "status", "updated_at"],

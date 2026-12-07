@@ -6,6 +6,7 @@ Commands:
   snapshot --date D --now ISO            INDmoney networth_snapshot JSON -> rows per tab
   plan-writes --tab T --key K [--preserve a,b]
                                          {"existing": [[...]], "rows": [{...}]} -> updates/appends
+  match-payments --today D              {"statements", "accounts", "payments"} -> {"proposals": [...]}
 On bad input: prints {"error": "..."} and exits with code 2.
 """
 import argparse
@@ -17,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from finance_core.indmoney import (  # noqa: E402
     account_rows_from_cards, card_statement_rows, liability_rows, networth_rows)
+from finance_core.payments import match_payments  # noqa: E402
 from finance_core.schema import load_schema, setup_requests  # noqa: E402
 from finance_core.writes import plan_writes  # noqa: E402
 
@@ -45,6 +47,11 @@ def cmd_plan_writes(args) -> dict:
     return plan_writes(args.tab, data["existing"], data["rows"], args.key, preserve)
 
 
+def cmd_match_payments(args) -> dict:
+    data = _read_stdin()
+    return {"proposals": match_payments(data["statements"], data["accounts"], data["payments"], args.today)}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -58,6 +65,9 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--key", required=True)
     plan.add_argument("--preserve", default="")
     plan.set_defaults(func=cmd_plan_writes)
+    match = sub.add_parser("match-payments")
+    match.add_argument("--today", required=True)
+    match.set_defaults(func=cmd_match_payments)
     return parser
 
 

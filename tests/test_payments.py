@@ -1,0 +1,80 @@
+"""Tests for matching card payments found in Gmail to Card_Statements rows."""
+from conftest import NOW
+from finance_core.indmoney import account_rows_from_cards, card_statement_rows
+from finance_core.payments import indmoney_zero_due_hints, match_payments
+
+TODAY = "2027-01-04"
+
+
+def _alpha(snapshot_payload):
+    stmts = card_statement_rows(snapshot_payload, NOW)
+    return [s for s in stmts if s["due_date"] == "2027-01-05"]
+
+
+def _pay(ref, amount, last4="1111", issuer="Alpha", paid_date="2027-01-03"):
+    return {"source_ref": ref, "last4": last4, "issuer": issuer, "amount": amount, "paid_date": paid_date}
+
+
+def test_full_payment_marks_paid(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    out = match_payments(_alpha(snapshot_payload), accounts, [_pay("m1", 5000)], TODAY)
+    assert len(out) == 1
+    assert out[0]["new_status"] == "paid"
+    assert out[0]["paid_amount"] == 5000
+    assert out[0]["paid_date"] == "2027-01-03"
+    assert out[0]["evidence"] == ["m1"]
+    assert out[0]["card_name"] == "Alpha •• 1111"
+
+
+def test_partial_payment(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    out = match_payments(_alpha(snapshot_payload), accounts, [_pay("m1", 2000)], TODAY)
+    assert (out[0]["new_status"], out[0]["paid_amount"]) == ("partial", 2000)
+
+
+def test_two_payments_sum_to_paid(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    pays = [_pay("m1", 3000, paid_date="2026-12-20"), _pay("m2", 2000)]
+    out = match_payments(_alpha(snapshot_payload), accounts, pays, TODAY)
+    assert out[0]["new_status"] == "paid"
+    assert out[0]["payment_refs"] == "m1,m2"
+    assert out[0]["paid_date"] == "2027-01-03"
+
+
+def test_same_email_not_counted_twice(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    stmts = _alpha(snapshot_payload)
+    stmts[0].update({"status": "partial", "paid_amount": "2000", "payment_refs": "m1"})
+    assert match_payments(stmts, accounts, [_pay("m1", 2000)], TODAY) == []
+
+
+def test_issuer_fallback_only_when_unique(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    stmts = _alpha(snapshot_payload)
+    pay = _pay("m1", 5000, last4="", issuer="alpha")
+    assert len(match_payments(stmts, accounts, [pay], TODAY)) == 1
+    twin = dict(accounts[0], account_id="card_twin", last4="9999")
+    assert match_payments(stmts, accounts + [twin], [pay], TODAY) == []
+
+
+def test_payment_outside_window_ignored(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    stmts = _alpha(snapshot_payload)
+    too_old = _pay("m1", 5000, paid_date="2026-11-06")   # 60 days before due date
+    future = _pay("m2", 5000, paid_date="2027-01-05")    # after today
+    assert match_payments(stmts, accounts, [too_old, future], TODAY) == []
+
+
+def test_paid_statement_ignored(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    stmts = _alpha(snapshot_payload)
+    stmts[0]["status"] = "paid"
+    assert match_payments(stmts, accounts, [_pay("m9", 100)], TODAY) == []
+
+
+def test_indmoney_zero_due_hint(snapshot_payload):
+    stmts = _alpha(snapshot_payload)
+    fresh = {"liabilities": {"credit_cards": [
+        {"name": "Alpha •• 1111", "card_variant": "Alpha", "total_due": 0}]}}
+    assert indmoney_zero_due_hints(stmts, fresh) == [stmts[0]["statement_id"]]
+    assert indmoney_zero_due_hints(stmts, snapshot_payload) == []

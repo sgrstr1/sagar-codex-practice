@@ -180,14 +180,17 @@ def import_statement(extraction: dict, accounts: list[dict], existing: list[dict
             if stored_amount is not None and abs(stored_amount - total) > BALANCE_TOLERANCE:
                 report["amount_mismatch"] = {"stored": stored_amount, "statement": total}
 
-    _import_lines(ext, account_id, statement_id, existing, rules, now, out, report)
+    _import_lines(ext, account_id, existing, rules, now, out, report)
     out["Statement_Files"].append(_file_row(ext, account_id, statement_id, report, "", now))
     return {**out, "report": report}
 
 
-def _import_lines(ext: dict, account_id: str, statement_id: str, existing: list[dict], rules: list[dict],
+def _import_lines(ext: dict, account_id: str, existing: list[dict], rules: list[dict],
                   now: str, out: dict, report: dict) -> None:
     existing_ids = {r.get("txn_id") for r in existing}
+    # Lines already seen: a matched alert carries the line's ref in statement_ref, so an overlapping
+    # statement that shows the same line again neither re-adds it nor re-matches it.
+    seen_refs = {str(r.get("statement_ref") or "").strip() for r in existing} - {""}
     candidates = [r for r in existing if r.get("source") == "gmail" and r.get("status") != "ignored"
                   and not str(r.get("statement_ref") or "").strip() and r.get("txn_id")]
     used: set = set()
@@ -205,19 +208,19 @@ def _import_lines(ext: dict, account_id: str, statement_id: str, existing: list[
         seen[twin] = n + 1
         source_ref = line_source_ref(account_id, line, n)
         txn_id = stable_id("txn", source_ref)
-        if txn_id in existing_ids:  # same line from an overlapping statement, or a re-read file
+        if txn_id in existing_ids or source_ref in seen_refs:  # overlapping statement or re-read file
             continue
         alert = _match_alert(line, account_id, candidates, used)
         if alert is not None:
             used.add(alert["txn_id"])
-            out["Transactions"].append({"txn_id": alert["txn_id"], "statement_ref": statement_id, "updated_at": now})
+            out["Transactions"].append({"txn_id": alert["txn_id"], "statement_ref": source_ref, "updated_at": now})
             report["matched"] += 1
             continue
         key = (upi_payee_key(desc) if is_bank else None) or payee_key("", desc)
         row = {"txn_id": txn_id, "txn_date": line.get("date", ""), "amount": amount, "direction": direction,
                "account_id": account_id, "merchant": desc, "category": "", "source": "statement",
                "source_ref": source_ref, "status": "review", "notes": "", "payee_key": key, "rule_id": "",
-               "statement_ref": statement_id, "updated_at": now}
+               "statement_ref": source_ref, "updated_at": now}
         kind = str(line.get("kind", "")).lower()
         rule = None if kind in KIND_CATEGORY else _match_rule(rules, key, [desc])
         if kind in KIND_CATEGORY:

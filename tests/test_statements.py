@@ -112,7 +112,6 @@ def test_email_summary_only():
 
 # --- Task 3: lines, matching, categorising ----------------------------------------------------
 
-SID = stable_id("cs", "card_a", "2026-12")
 
 
 def txn(txn_id, date, amount, acct="card_a", status="auto", direction="debit"):
@@ -142,7 +141,8 @@ def test_line_matches_alert_and_is_not_added():
     alert = txn("t1", "2026-11-02", "219.0")
     out = run_lines([line("₹219.00", date="2026-11-04")], existing=[alert])
     assert out["report"]["matched"] == 1 and out["report"]["added"] == 0
-    assert out["Transactions"] == [{"txn_id": "t1", "statement_ref": SID, "updated_at": NOW}]
+    ref = out["Transactions"][0]["statement_ref"]
+    assert ref.startswith("stmt:") and out["Transactions"] == [{"txn_id": "t1", "statement_ref": ref, "updated_at": NOW}]
 
 
 def test_match_window_edges():
@@ -184,7 +184,7 @@ def test_zero_amount_line_dropped():
 def test_new_line_row_shape():
     row = run_lines([line(80, desc="Some  Shop  City")])["Transactions"][0]
     assert row["source"] == "statement" and row["source_ref"].startswith("stmt:")
-    assert row["txn_id"] == stable_id("txn", row["source_ref"]) and row["statement_ref"] == SID
+    assert row["txn_id"] == stable_id("txn", row["source_ref"]) and row["statement_ref"] == row["source_ref"]
     assert (row["account_id"], row["amount"], row["direction"], row["txn_date"]) == ("card_a", 80.0, "debit", "2026-11-02")
     assert row["payee_key"] == "some shop city" and row["merchant"] == "Some  Shop  City"
 
@@ -233,3 +233,13 @@ def test_full_reimport_is_noop():
     first = run_lines(ls)
     again = run_lines(ls, existing=first["Transactions"], files=first["Statement_Files"])
     assert again["report"]["status"] == "already_imported" and again["Transactions"] == []
+
+
+def test_matched_line_not_added_again_by_overlapping_statement():
+    ls = [line(60, desc="UPI/DR/1/john.doe1234@ybl/x", date="2026-11-10")]
+    alert = txn("t1", "2026-11-10", 60, acct="bank_a")
+    first = run_bank_lines(ls, existing=[alert])
+    assert first["report"]["matched"] == 1
+    linked = dict(alert, **first["Transactions"][0])        # the alert row after the write
+    second = import_statement(dict(_balanced(bank_ext, ls, bank=True), file_id="b2"), ACCOUNTS, [linked], [], [], [], NOW, TODAY)
+    assert second["report"]["added"] == 0 and second["Transactions"] == []

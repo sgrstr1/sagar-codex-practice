@@ -91,7 +91,8 @@ interest, fees, cashback.
   `status` = `imported` | `locked` | `check_failed` | `skipped` | `unknown_account`.
 - `Card_Statements` gains `statement_date, period_start, period_end, source, source_ref`
   (`source` = `indmoney` | `statement` | `email`).
-- `Transactions` gains `statement_ref` (statement_id of the statement that showed this line).
+- `Transactions` gains `statement_ref`: the statement line (`stmt:…` reference) that confirmed this row.
+  (Changed in the final review from statement_id, so overlapping statements never re-add a matched line.)
 - New category seeds (only added where missing): **`Loan EMI`** (not_spending: money repaying a loan or an EMI purchase),
   **`Fees & interest`** (needs). Migration must add missing seed categories to a non-empty
   Categories tab (today it only seeds empty tabs).

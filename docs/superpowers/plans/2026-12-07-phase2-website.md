@@ -89,9 +89,9 @@ tests/web/
   - `netWorthSeries`: 2 points, `net = assets − liabilities`.
   - `cardView without limit`: `limit === null`, `utilization === null`; with limit 100000 and outstanding 36205 → `0.36205`; paid statement ignored → `statement === null`.
   - `upcomingDues`: overdue statement first with `overdue: true`; bill due_day 31 in Feb appears with `due_date` "…-02-28"; inactive bill excluded.
-- [ ] **Step 2:** `node --test tests/web/` → FAIL (module missing).
+- [ ] **Step 2:** `node --test 'tests/web/*.test.mjs'` → FAIL (module missing).
 - [ ] **Step 3:** Implement `core.js`.
-- [ ] **Step 4:** `node --test tests/web/` → all pass.
+- [ ] **Step 4:** `node --test 'tests/web/*.test.mjs'` → all pass.
 - [ ] **Step 5:** Commit `feat(web): core parsing and views`.
 
 ---
@@ -137,9 +137,9 @@ tests/web/
   - `smoke: conflict shows dialog` — fake re-read returns a different `updated_at` → dialog visible, no `update_values` recorded until "Use mine".
   - `smoke: INDmoney not connected` — INDmoney watch emits `server_not_connected` → its section shows "Add INDmoney in claude.ai Settings → Connectors"; cards tab still renders.
   - `smoke: no horizontal scroll at 400px` — `document.documentElement.scrollWidth <= 400`.
-- [ ] **Step 2:** `node --test tests/web/smoke.test.mjs` → FAIL (no page).
+- [ ] **Step 2:** `node --test 'tests/web/*.test.mjs'smoke.test.mjs` → FAIL (no page).
 - [ ] **Step 3:** Write `index.html` and `app.js`.
-- [ ] **Step 4:** `node --test tests/web/` → all pass; `python3 -m pytest -q` still passes.
+- [ ] **Step 4:** `node --test 'tests/web/*.test.mjs'` → all pass; `python3 -m pytest -q` still passes.
 - [ ] **Step 5:** Commit `feat(web): finance website with two-way sheet sync`.
 
 ---

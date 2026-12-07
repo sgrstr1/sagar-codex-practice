@@ -96,3 +96,13 @@ def test_import_statement_bad_amount_cli():
                                        "statement_date": "2026-11-18", "total_due": "see app", "lines": []}})
     code, out = run("import-statement", "--now", "2026-12-07T10:00:00+05:30", "--today", "2026-12-07", stdin=stdin)
     assert code == 2 and "error" in out
+
+
+def test_import_statements_cli():
+    single = json.loads((ROOT / "tests" / "fixtures" / "statement_synthetic.json").read_text(encoding="utf-8"))
+    batch = {k: v for k, v in single.items() if k != "extraction"}
+    batch["extractions"] = [single["extraction"]]
+    code, out = run("import-statements", "--now", "2026-12-07T10:00:00+05:30", "--today", "2026-12-07",
+                    stdin=json.dumps(batch))
+    assert code == 0
+    assert out["reports"][0]["status"] == "imported" and out["reports"][0]["added"] == 3

@@ -11,6 +11,7 @@ Commands:
   build-transactions --now ISO           {"alerts", "hints", "accounts", "rules", "existing"} -> rows/new_accounts/review/stats
   sort-payee --now ISO                   {"existing", "payee_key", "category", "rule_id"} -> {"rows": [...]}
   import-statement --now ISO --today D   {"extraction", "accounts", "existing", "statements", "rules", "files"} -> rows per tab + report
+  import-statements --now ISO --today D  same, with "extractions": [...] -> merged rows per tab + reports
 On bad input: prints {"error": "..."} and exits with code 2.
 """
 import argparse
@@ -25,7 +26,7 @@ from finance_core.indmoney import (  # noqa: E402
 from finance_core.migrate import migrate_requests  # noqa: E402
 from finance_core.payments import match_payments  # noqa: E402
 from finance_core.schema import load_schema, setup_requests  # noqa: E402
-from finance_core.statements import import_statement  # noqa: E402
+from finance_core.statements import import_statement, import_statements  # noqa: E402
 from finance_core.transactions import build_transactions, sort_payee  # noqa: E402
 from finance_core.writes import plan_writes  # noqa: E402
 
@@ -83,6 +84,13 @@ def cmd_import_statement(args) -> dict:
                             args.now, args.today)
 
 
+def cmd_import_statements(args) -> dict:
+    data = _read_stdin()
+    return import_statements(data["extractions"], data.get("accounts", []), data.get("existing", []),
+                             data.get("statements", []), data.get("rules", []), data.get("files", []),
+                             args.now, args.today)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -107,6 +115,10 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--now", required=True)
     imp.add_argument("--today", required=True)
     imp.set_defaults(func=cmd_import_statement)
+    imps = sub.add_parser("import-statements")
+    imps.add_argument("--now", required=True)
+    imps.add_argument("--today", required=True)
+    imps.set_defaults(func=cmd_import_statements)
     for name, func in (("build-transactions", cmd_build_transactions), ("sort-payee", cmd_sort_payee)):
         cmd = sub.add_parser(name)
         cmd.add_argument("--now", required=True)

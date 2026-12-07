@@ -1,7 +1,7 @@
 """Tests for importing one statement extraction (synthetic data only)."""
 from finance_core.ids import stable_id
 from finance_core.schema import load_schema
-from finance_core.statements import balance_gap, import_statement, statement_status, upi_payee_key
+from finance_core.statements import balance_gap, import_statement, import_statements, statement_status, upi_payee_key
 from finance_core.writes import plan_writes
 
 NOW = "2026-12-07T10:00:00+05:30"
@@ -243,3 +243,49 @@ def test_matched_line_not_added_again_by_overlapping_statement():
     linked = dict(alert, **first["Transactions"][0])        # the alert row after the write
     second = import_statement(dict(_balanced(bank_ext, ls, bank=True), file_id="b2"), ACCOUNTS, [linked], [], [], [], NOW, TODAY)
     assert second["report"]["added"] == 0 and second["Transactions"] == []
+
+
+# --- Batch: many files in one run --------------------------------------------------------------
+
+NEW_CARD = {"issuer": "Newbank", "last4": "9999"}
+
+
+def test_batch_creates_a_new_account_once():
+    a = card_ext(file_id="n1", **NEW_CARD)
+    b = card_ext(file_id="n2", statement_date="2026-10-18", due_date="2026-11-08",
+                 lines=[line(700, date="2026-10-02"), line(200, "credit", "payment", date="2026-10-05", desc="PAYMENT")],
+                 **NEW_CARD)
+    out = import_statements([a, b], ACCOUNTS, [], [], [], [], NOW, TODAY)
+    assert len(out["Accounts"]) == 1
+    assert [r["status"] for r in out["reports"]] == ["imported", "imported"]
+    assert [r["file_id"] for r in out["reports"]] == ["n1", "n2"]
+    assert len({s["statement_id"] for s in out["Card_Statements"]}) == 2
+    assert {f["account_id"] for f in out["Statement_Files"]} == {out["Accounts"][0]["account_id"]}
+
+
+def test_batch_overlapping_files_add_a_line_once():
+    a = bank_ext(file_id="b1")
+    b = bank_ext(file_id="b2")  # same lines, e.g. a combined file covering the same month
+    out = import_statements([a, b], ACCOUNTS, [], [], [], [], NOW, TODAY)
+    assert len(out["Transactions"]) == 2
+    assert out["reports"][1]["added"] == 0
+
+
+def test_batch_same_file_twice_is_imported_once():
+    out = import_statements([card_ext(), card_ext()], ACCOUNTS, [], [], [], [], NOW, TODAY)
+    assert [r["status"] for r in out["reports"]] == ["imported", "already_imported"]
+    assert len(out["Statement_Files"]) == 1
+
+
+def test_batch_alert_match_merges_into_one_update():
+    alert = {"txn_id": "txn_alert", "txn_date": "2026-11-02", "amount": 700, "direction": "debit",
+             "account_id": "card_a", "source": "gmail", "status": "auto", "statement_ref": ""}
+    out = import_statements([card_ext()], ACCOUNTS, [alert], [], [], [], NOW, TODAY)
+    linked = [t for t in out["Transactions"] if t["txn_id"] == "txn_alert"]
+    assert len(linked) == 1 and linked[0]["statement_ref"].startswith("stmt:")
+
+
+def test_batch_output_plans_cleanly():
+    out = import_statements([card_ext(), bank_ext()], ACCOUNTS, [], [], [], [], NOW, TODAY)
+    plan = plan_writes("Card_Statements", [CS_HEADER], out["Card_Statements"], "statement_id")
+    assert plan["stats"]["appended"] == 1

@@ -1,6 +1,6 @@
 ---
 name: personal-finance
-description: Runs the owner's personal finance system on INDmoney, Google Sheets, Gmail, Google Calendar, Google Drive and Todoist. Use for "set up my finance sheet", "monthly finance review", "net worth snapshot", "weekly finance check", "credit card dues", "did I pay my card bill", or any question about the owner's net worth, liabilities or card payments in the "Personal Finance (Master)" sheet.
+description: Runs the owner's personal finance system on INDmoney, Google Sheets, Gmail, Google Calendar, Google Drive and Todoist. Use for "set up my finance sheet", "monthly finance review", "net worth snapshot", "weekly finance check", "credit card dues", "did I pay my card bill", "import my statements", "fetch statements from Drive", "categorise my transactions", "where did my money go", EMIs, loans, card bills, or any question about the owner's net worth, liabilities, spending, statements or card payments in the "Personal Finance (Master)" sheet.
 ---
 
 # Personal Finance
@@ -41,6 +41,7 @@ Run from this skill's folder. JSON on stdin, JSON on stdout; on bad input it pri
 | `python scripts/finance_cli.py migrate-requests --now ISO` | `{"current": {tab: {"header": [...], "row_count": n}}}` | `{"batch_update", "header_writes", "seed_appends"}` |
 | `python scripts/finance_cli.py build-transactions --now ISO` | `{"alerts", "hints", "accounts", "rules", "existing"}` | `{"rows", "new_accounts", "review", "stats"}` |
 | `python scripts/finance_cli.py import-statement --now ISO --today D` | `{"extraction", "accounts", "existing", "statements", "rules", "files"}` | rows per tab (`Transactions`, `Card_Statements`, `Accounts`, `Statement_Files`) + `report` |
+| `python scripts/finance_cli.py import-statements --now ISO --today D` | same, with `"extractions": [...]` instead of `"extraction"` | one merged row list per tab + `reports` (one per file); use this for more than one file |
 | `python scripts/finance_cli.py sort-payee --now ISO` | `{"existing", "payee_key", "category", "rule_id"}` | `{"rows": [...]}` (the review rows for that payee, confirmed) |
 
 **Writing a tab** (used by every workflow):
@@ -51,6 +52,14 @@ Run from this skill's folder. JSON on stdin, JSON on stdout; on bad input it pri
 4. If `append.values` is non-empty: `append_values` with `range` and `values`.
 5. Remember `stats` for the Sync_Log row.
 
+**Writing many rows** (a statement import can add hundreds):
+- Right before writing, read the key column again (`<Tab>!A:A`). If its row count differs from
+  the read you planned against, someone wrote meanwhile: re-read and re-plan.
+- `append_values` at most 120 rows per call. After the last call, read the key column back and
+  check every new key is there, in order.
+- Write Statement_Files last. A file marked `imported` is never read again, so if a write fails
+  halfway, the next run re-imports the file and the stable ids skip what already landed.
+
 Keys per tab. Leave `--preserve` out to use the tab's default (built into the helper), except
 where a step below says otherwise:
 
@@ -60,6 +69,9 @@ where a step below says otherwise:
 | NetWorth_Snapshots | `snapshot_id` | none |
 | Liability_Snapshots | `snapshot_id` | none |
 | Card_Statements | `statement_id` | `statement_amount,min_due,due_date,status,paid_amount,paid_date,payment_refs,calendar_event_id,todoist_task_id` |
+| Transactions | `txn_id` | `category,status,notes,rule_id,merchant` |
+| Statement_Files | `file_id` | none |
+| Payee_Rules | `rule_id` | none |
 | Sync_Log | `run_id` | none |
 
 Sheet rows read back with `get_values` come as a header row plus value rows. Turn them into row
@@ -190,7 +202,9 @@ Google Drive `search_files` with `query: "title = 'Personal Finance (Master)' an
    in Config `no_email_alert_banks`: "no email alerts from <bank>; its spending is not counted".
 6. **Sorting in chat.** When the owner says, e.g., "1234 is Household help":
    - append a Payee_Rules row `[stable rule_id, "payee", <payee_key>, <category>, "skill", "yes", now]`
-     (use `"contains"` with an upper-case word when they name a merchant word instead);
+     (use `"contains"` with an upper-case word when they name a merchant word instead; a
+     `contains` pattern never matches inside a UPI handle, and one under 5 letters must start
+     a word, so prefer 5+ letters: `GASCYLINDER`, not `GAS`);
    - run `sort-payee --now <now>` with `{existing, payee_key, category, rule_id}`;
    - write the returned rows with `plan-writes --tab Transactions --key txn_id --preserve ''`.
    Never confirm a row the owner did not answer for. The website's Spending tab does the same.
@@ -210,7 +224,8 @@ line to Transactions. A line already recorded from a Gmail alert is linked, not 
 3. **Read.** `read_file_content` for each file. If the text has no amounts (password-protected or
    garbled), write a Statement_Files row `status locked` and move on. Not a card or bank
    statement → `status skipped`.
-4. **Extract** one JSON per file:
+4. **Extract** one JSON per file. Read `references/statement-issuers.md` first: it lists each
+   issuer's payment, EMI and fee lines, and which banks don't print an opening balance.
    `file_id, kind ("card" | "bank"), issuer, last4, statement_date, period_start, period_end,
    total_due, min_due, due_date, opening_balance, closing_balance, lines, emis`.
    - Each line: `date, description, amount (positive), direction (debit | credit), kind, ref`,
@@ -220,10 +235,13 @@ line to Transactions. A line already recorded from a Gmail alert is linked, not 
      means `total_due` 0. Bank statements leave `total_due`, `min_due`, `due_date` blank.
    - Copy figures exactly as printed. `emis` = rows of the card's EMI table (used in a later phase).
 5. **Import.** `get_values` Accounts, Transactions, Card_Statements, Payee_Rules, Statement_Files
-   as dicts; run `import-statement --now <now> --today <today>` with
-   `{extraction, accounts, existing, statements, rules, files}`. Then write each output list with
-   `plan-writes`: Accounts `--key account_id`, Card_Statements `--key statement_id`,
-   Transactions `--key txn_id`, Statement_Files `--key file_id`.
+   as dicts; run `import-statements --now <now> --today <today>` with
+   `{extractions (oldest first), accounts, existing, statements, rules, files}` (one file:
+   `import-statement` with `extraction`). Then write each output list with `plan-writes`, keys
+   as in the table above, following "Writing many rows": Accounts, Card_Statements,
+   Transactions, then Statement_Files.
+   - Before writing, scan the `auto` rows a `contains` rule filed: a seed pattern can still hit a
+     word it wasn't meant for. Put a doubtful row in `review` with a `suggested:` note.
    - `report.status = "check_failed"`: the statement's numbers don't add up. Read the file again
      carefully once; if it still fails, leave the logged row and tell the owner.
 6. **Cards without PDFs** (e.g. American Express): read the latest "statement ready" email and run

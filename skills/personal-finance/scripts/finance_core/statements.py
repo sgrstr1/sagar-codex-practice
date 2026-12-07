@@ -232,3 +232,36 @@ def _import_lines(ext: dict, account_id: str, existing: list[dict], rules: list[
         report["auto" if row["status"] == "auto" else "review"] += 1
         report["added"] += 1
         out["Transactions"].append(row)
+
+
+TAB_KEYS = {"Accounts": "account_id", "Card_Statements": "statement_id",
+            "Statement_Files": "file_id", "Transactions": "txn_id"}
+
+
+def import_statements(extractions: list[dict], accounts: list[dict], existing: list[dict], statements: list[dict],
+                      rules: list[dict], files: list[dict], now: str, today: str) -> dict:
+    """Import many files in one run, oldest first is best. Each file sees what the earlier ones wrote
+    (new accounts, added lines, matched alerts, imported files), so a batch gives the same rows as
+    importing the files one at a time. Output: one merged row list per tab (one row per key, later
+    fields merged over earlier) plus `reports`, one per file in input order."""
+    state = {"Accounts": list(accounts), "Transactions": [dict(r) for r in existing],
+             "Card_Statements": list(statements), "Statement_Files": list(files)}
+    merged: dict = {tab: {} for tab in TAB_KEYS}
+    reports = []
+    for ext in extractions:
+        out = import_statement(ext, state["Accounts"], state["Transactions"], state["Card_Statements"],
+                               rules, state["Statement_Files"], now, today)
+        reports.append({"file_id": ext.get("file_id", ""), **out["report"]})
+        for tab, key in TAB_KEYS.items():
+            for row in out[tab]:
+                merged[tab].setdefault(row[key], {}).update(row)
+                _upsert(state[tab], key, row)
+    return {**{tab: list(rows.values()) for tab, rows in merged.items()}, "reports": reports}
+
+
+def _upsert(rows: list[dict], key: str, row: dict) -> None:
+    for i, old in enumerate(rows):
+        if old.get(key) == row[key]:
+            rows[i] = {**old, **row}
+            return
+    rows.append(dict(row))

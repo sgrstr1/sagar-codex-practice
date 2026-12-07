@@ -80,3 +80,19 @@ def test_build_transactions_bad_amount_cli():
     stdin = json.dumps({"alerts": [{"source_ref": "x", "sent_at": "2026-12-01T09:00:00+05:30", "amount": "see app"}]})
     code, out = run("build-transactions", "--now", "2026-12-07T10:00:00+05:30", stdin=stdin)
     assert code == 2 and "error" in out
+
+
+def test_import_statement_cli():
+    stdin = (ROOT / "tests" / "fixtures" / "statement_synthetic.json").read_text(encoding="utf-8")
+    code, out = run("import-statement", "--now", "2026-12-07T10:00:00+05:30", "--today", "2026-12-07", stdin=stdin)
+    assert code == 0
+    r = out["report"]
+    assert (r["status"], r["lines"], r["matched"], r["added"]) == ("imported", 4, 1, 3)
+    assert out["Card_Statements"][0]["status"] == "due"
+
+
+def test_import_statement_bad_amount_cli():
+    stdin = json.dumps({"extraction": {"file_id": "x", "kind": "card", "issuer": "HDFC", "last4": "1234",
+                                       "statement_date": "2026-11-18", "total_due": "see app", "lines": []}})
+    code, out = run("import-statement", "--now", "2026-12-07T10:00:00+05:30", "--today", "2026-12-07", stdin=stdin)
+    assert code == 2 and "error" in out

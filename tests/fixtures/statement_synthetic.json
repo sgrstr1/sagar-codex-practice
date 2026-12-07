@@ -1,0 +1,21 @@
+{
+  "extraction": {
+    "file_id": "file_synthetic_1", "kind": "card", "issuer": "HDFC", "last4": "1234",
+    "statement_date": "2026-11-18", "period_start": "2026-10-19", "period_end": "2026-11-18",
+    "total_due": "1,219.00", "min_due": "200.00", "due_date": "2026-12-08",
+    "opening_balance": 1500.0, "closing_balance": 1219.0,
+    "lines": [
+      {"date": "2026-10-22", "description": "SAMPLE STORE CITY", "amount": 219.0, "direction": "debit", "kind": "purchase", "ref": ""},
+      {"date": "2026-10-25", "description": "EXAMPLE MART", "amount": "450.00", "direction": "debit", "kind": "purchase", "ref": "", "suggested_category": "Groceries"},
+      {"date": "2026-11-01", "description": "LATE FEE", "amount": 50.0, "direction": "debit", "kind": "fee", "ref": ""},
+      {"date": "2026-11-07", "description": "PAYMENT RECEIVED THANK YOU", "amount": 1000.0, "direction": "credit", "kind": "payment", "ref": ""}
+    ],
+    "emis": []
+  },
+  "accounts": [{"account_id": "card_test1", "type": "card", "issuer": "HDFC", "last4": "1234"}],
+  "existing": [{"txn_id": "txn_alert1", "txn_date": "2026-10-23", "amount": "219.0", "direction": "debit",
+                "account_id": "card_test1", "merchant": "Sample Store", "category": "Shopping", "source": "gmail",
+                "source_ref": "msg_fake1", "status": "auto", "notes": "", "payee_key": "sample store",
+                "rule_id": "", "statement_ref": ""}],
+  "statements": [], "rules": [], "files": []
+}

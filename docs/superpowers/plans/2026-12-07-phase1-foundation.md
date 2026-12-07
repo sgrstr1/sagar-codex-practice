@@ -20,7 +20,7 @@ Markdown for the skill.
 **Scope:** Phase 1 of spec §9. Deferred to later plans: Drive folder, Bills entry and bill
 reminders (Phase 2, with the website's Bills tab), Gmail transactions (Phase 3), Tax_Rules seeding
 (Phase 4), scheduled runs (Phase 5). Card dues move into Phase 1 because INDmoney already
-provides them.
+provides them; Gmail payment detection added as Task 5 at the owner's request.
 
 ## Global Constraints
 
@@ -198,3 +198,39 @@ SKILL.md frontmatter: `name: personal-finance`; description triggers on net wort
 - [ ] **Step 3: Live dry run with the owner** (connectors, real data, nothing committed): run Setup, then Monthly, then Dues check. Expected: Sheet with 11 tabs; Accounts seeded with the owner's cards; snapshot rows match INDmoney totals; events/tasks only for cards with dues in 14 days; a second Monthly run reports `appended 0`.
 - [ ] **Step 4:** `pytest -v` → all pass. Commit `feat(finance): personal-finance skill with setup, monthly and dues workflows`. Push.
 - [ ] **Step 5:** Tell the owner how to install the skill in claude.ai (zip `skills/personal-finance` and upload it in claude.ai's skills settings; check the current menu path in claude.ai help, it moves) and that Phase 2 (website) is next.
+
+---
+
+### Task 5: Paid-or-not from Gmail (added at owner's request, 2026-12-07)
+
+The owner asked that bill payment status come from Gmail too, not only INDmoney dues.
+
+**Files:**
+- Create: `scripts/finance_core/payments.py`
+- Modify: `skills/personal-finance/schema/sheet_schema.json` (Card_Statements gains `payment_refs` before `updated_at`), `scripts/finance_cli.py` (new `match-payments` command), `SKILL.md` (new "Payment check" section), spec §6
+- Test: `tests/test_payments.py`, `tests/test_cli.py`
+
+**Interfaces:**
+- Consumes: Card_Statements row dicts (Task 2), Accounts row dicts (Task 2).
+- Produces:
+  - Payment dict (written by Claude from emails it read): `{"source_ref": "<gmail message id>", "last4": "3160", "issuer": "HDFC", "amount": 36205.0, "paid_date": "2026-12-06"}`; `last4` may be `""`.
+  - `match_payments(statements: list[dict], accounts: list[dict], payments: list[dict], today: str) -> list[dict]`: one proposal per statement with `status in ("due","partial")` that gains at least one new payment:
+    `{"statement_id", "card_name", "statement_amount", "paid_amount", "new_status", "paid_date", "payment_refs", "evidence": [source_ref, ...]}`.
+    Matching: payment's card = account with same `last4` (non-empty), else same `issuer` (case-insensitive) when exactly one active card has that issuer; payment counts when `due_date - 45 days <= paid_date <= today`. Refs already in the statement's `payment_refs` (comma-separated) are ignored. `paid_amount` = existing paid_amount + new amounts; `new_status = "paid"` when `paid_amount >= statement_amount - 1`, else `"partial"`; `paid_date` = latest; `payment_refs` = existing + new, comma-joined.
+  - `indmoney_zero_due_hints(statements, payload) -> list[str]`: statement_ids whose card shows `total_due == 0` in a fresh INDmoney snapshot while the row is still `due`. These are hints for the owner, never auto-applied.
+  - CLI `match-payments --today YYYY-MM-DD`, stdin `{"statements": [...], "accounts": [...], "payments": [...]}` → `{"proposals": [...]}`.
+
+- [ ] **Step 1: Write failing tests:**
+  - `test_full_payment_marks_paid`: statement 5000 due, payment 5000 same last4 → `new_status "paid"`, `paid_amount 5000`.
+  - `test_partial_payment`: payment 2000 → `"partial"`, `paid_amount 2000`.
+  - `test_two_payments_sum_to_paid`: 3000 + 2000 → `"paid"`, `payment_refs "m1,m2"`.
+  - `test_same_email_not_counted_twice`: statement already `payment_refs "m1"`, payment m1 again → no proposal.
+  - `test_issuer_fallback_only_when_unique`: payment with `last4 ""`, issuer `ICICI`, two active ICICI cards → no proposal; one ICICI card → proposal.
+  - `test_payment_outside_window_ignored`: paid_date 60 days before due_date → no proposal; paid_date after `today` → no proposal.
+  - `test_indmoney_zero_due_hint`: Card_Statements row `due` for Alpha, INDmoney payload with Alpha `total_due 0` → `[alpha_statement_id]`.
+  - `tests/test_cli.py::test_match_payments_cli`: exit 0, one proposal.
+- [ ] **Step 2:** run → FAIL.
+- [ ] **Step 3:** implement; add `payment_refs` to schema and spec.
+- [ ] **Step 4:** `pytest -v` → all pass.
+- [ ] **Step 5: SKILL.md "Payment check"** (runs inside Dues check, before creating reminders): Gmail `search_threads` with `query: "(\"payment received\" OR \"payment of\" OR \"thank you for your payment\" OR \"payment credited\") (credit card OR card) newer_than:45d"` and `pageSize 50`, plus one query per issuer in Accounts (`from:<issuer keyword> payment newer_than:45d`); `get_thread` (PLAIN_TEXT) for each candidate; extract payment dicts only from emails that confirm a payment *to the card* (ignore statements, reminders, autopay set-up, offers); run `match-payments`; show proposals as a table with links to the emails; write only the rows the owner confirms, via `plan-writes` with the `preserve` list minus the confirmed columns. Cards already paid skip reminder creation.
+- [ ] **Step 6:** Commit `feat(finance): detect card payments from Gmail`.

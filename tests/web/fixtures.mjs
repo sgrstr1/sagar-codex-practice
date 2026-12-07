@@ -39,3 +39,36 @@ export const BILLS = [
   ["bill_rent", "Rent", "20000", "monthly", "31", "", "", "", "yes", "t"],
   ["bill_gym", "Gym", "1500", "monthly", "5", "", "", "", "no", "t"],
 ];
+
+const TXN_HEADER = ["txn_id", "txn_date", "amount", "direction", "account_id", "merchant", "category", "source",
+  "source_ref", "status", "notes", "payee_key", "rule_id", "updated_at"];
+const t = (id, date, amount, dir, category, status, key = "", merchant = "SHOP") =>
+  [id, date, amount, dir, "card_t", merchant, category, "gmail", "m_" + id, status, "", key, "", "t"];
+export const TXNS = [
+  TXN_HEADER,
+  t("t1", "2026-12-02", "1200", "debit", "Groceries", "auto"),
+  t("t2", "2026-12-03", "3000", "debit", "Food delivery & dining", "confirmed"),
+  t("t3", "2026-12-04", "2600", "debit", "Food delivery & dining", "auto"),
+  t("t4", "2026-12-05", "20000", "debit", "Card bill payment", "auto"),
+  t("t5", "2026-12-05", "700", "debit", "", "review", "1234@ybl", "*****1234@ybl"),
+  t("t6", "2026-12-06", "3000", "debit", "Food delivery & dining", "ignored"),
+  t("t7", "2026-12-01", "400", "debit", "", "review", "1234@ybl", "*****1234@ybl"),
+  t("t8", "2026-11-20", "900", "debit", "Groceries", "auto"),
+  t("t9", "2026-12-03", "500", "debit", "Shopping", "auto"),
+  t("t10", "2026-12-04", "800", "credit", "Shopping", "auto"),
+  t("t11", "2026-12-04", "250", "debit", "", "review", "other shop"),
+];
+
+export const CATS = [
+  ["category", "group", "monthly_budget", "updated_at"],
+  ["Groceries", "needs", "8000", "t"],
+  ["Food delivery & dining", "wants", "5000", "t"],
+  ["Shopping", "wants", "", "t"],
+  ["Rent", "needs", "", "t"],
+  ["Card bill payment", "not_spending", "", "t"],
+];
+
+export const RULES = [
+  ["rule_id", "match_type", "pattern", "category", "created_by", "active", "updated_at"],
+  ["rule_s", "contains", "SWIGGY", "Food delivery & dining", "seed", "yes", "t"],
+];

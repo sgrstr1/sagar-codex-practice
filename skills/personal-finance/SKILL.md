@@ -123,6 +123,8 @@ Google Drive `search_files` with `query: "title = 'Personal Finance (Master)' an
 4. For each kept email build a payment dict:
    `{"source_ref": <message id>, "last4": <last 4 digits of the card if shown, else "">,
    "issuer": <bank name keyword>, "amount": <number>, "paid_date": "YYYY-MM-DD"}`.
+   One payment often produces two emails (the paying bank's bill-pay alert and the card bank's
+   "payment received"). Include both; `match-payments` counts a payment once per date + amount.
 5. `match-payments --today <today>` with `statements` = open Card_Statements rows,
    `accounts` = Accounts rows, `payments` = your list.
 6. Also compare with a fresh INDmoney `networth_snapshot`: a card whose `total_due` is now 0 while

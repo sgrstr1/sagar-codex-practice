@@ -1,5 +1,8 @@
 """Match card payments (read from Gmail by Claude) to open Card_Statements rows.
 
+`payment_refs` on a statement stores payment fingerprints ('YYYY-MM-DD:amount'), not email ids,
+because one payment usually produces two emails (paying bank + card bank).
+
 The output is a list of *proposals*. Nothing here writes to the Sheet: the owner confirms each
 proposal before its status changes.
 """
@@ -17,6 +20,11 @@ def _num(value) -> float:
         return float(str(value).replace(",", "")) if str(value).strip() else 0.0
     except ValueError:
         return 0.0
+
+
+def payment_fingerprint(payment: dict) -> str:
+    """'YYYY-MM-DD:amount' identifies one payment across emails (bill-pay alert + bank receipt)."""
+    return f"{payment['paid_date']}:{_num(payment['amount']):.2f}"
 
 
 def _refs(value) -> list[str]:
@@ -54,15 +62,18 @@ def match_payments(statements: list[dict], accounts: list[dict], payments: list[
             continue
         earliest = date.fromisoformat(stmt["due_date"]) - timedelta(days=WINDOW_DAYS)
         known = _refs(stmt.get("payment_refs"))
-        new = [p for p in payments
-               if p.get("source_ref") and p["source_ref"] not in known
-               and _account_for_payment(p, cards) is account
-               and earliest <= date.fromisoformat(p["paid_date"]) <= today_d]
+        # Group this card's in-window emails by payment fingerprint; one payment may have 2 emails.
+        groups: dict[str, list[dict]] = {}
+        for p in payments:
+            if (p.get("source_ref") and _account_for_payment(p, cards) is account
+                    and earliest <= date.fromisoformat(p["paid_date"]) <= today_d):
+                groups.setdefault(payment_fingerprint(p), []).append(p)
+        new = {fp: ps for fp, ps in groups.items() if fp not in known}
         if not new:
             continue
-        paid = _num(stmt.get("paid_amount")) + sum(_num(p["amount"]) for p in new)
+        paid = _num(stmt.get("paid_amount")) + sum(_num(ps[0]["amount"]) for ps in new.values())
         status = "paid" if paid >= _num(stmt.get("statement_amount")) - PAID_TOLERANCE else "partial"
-        dates = [d for d in [stmt.get("paid_date")] + [p["paid_date"] for p in new] if d]
+        dates = [d for d in [stmt.get("paid_date")] + [ps[0]["paid_date"] for ps in new.values()] if d]
         proposals.append({
             "statement_id": stmt["statement_id"],
             "card_name": account.get("name", ""),
@@ -70,8 +81,8 @@ def match_payments(statements: list[dict], accounts: list[dict], payments: list[
             "paid_amount": paid,
             "new_status": status,
             "paid_date": max(dates),
-            "payment_refs": ",".join(known + [p["source_ref"] for p in new]),
-            "evidence": [p["source_ref"] for p in new],
+            "payment_refs": ",".join(known + sorted(new)),
+            "evidence": [p["source_ref"] for fp in sorted(new) for p in new[fp]],
         })
     return proposals
 

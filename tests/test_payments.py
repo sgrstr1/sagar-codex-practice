@@ -37,15 +37,34 @@ def test_two_payments_sum_to_paid(snapshot_payload):
     pays = [_pay("m1", 3000, paid_date="2026-12-20"), _pay("m2", 2000)]
     out = match_payments(_alpha(snapshot_payload), accounts, pays, TODAY)
     assert out[0]["new_status"] == "paid"
-    assert out[0]["payment_refs"] == "m1,m2"
+    assert out[0]["payment_refs"] == "2026-12-20:3000.00,2027-01-03:2000.00"
     assert out[0]["paid_date"] == "2027-01-03"
 
 
 def test_same_email_not_counted_twice(snapshot_payload):
     accounts = account_rows_from_cards(snapshot_payload, NOW)
     stmts = _alpha(snapshot_payload)
-    stmts[0].update({"status": "partial", "paid_amount": "2000", "payment_refs": "m1"})
+    stmts[0].update({"status": "partial", "paid_amount": "2000", "payment_refs": "2027-01-03:2000.00"})
     assert match_payments(stmts, accounts, [_pay("m1", 2000)], TODAY) == []
+
+
+def test_same_payment_two_emails_counted_once(snapshot_payload):
+    # The paying bank's bill-pay alert and the card bank's "payment received" mail describe
+    # one payment: same card, same amount, same date. It must count once.
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    pays = [_pay("billpay", 2000), _pay("cardbank", "2,000.00")]
+    out = match_payments(_alpha(snapshot_payload), accounts, pays, TODAY)
+    assert out[0]["paid_amount"] == 2000
+    assert out[0]["new_status"] == "partial"
+    assert out[0]["evidence"] == ["billpay", "cardbank"]
+    assert out[0]["payment_refs"] == "2027-01-03:2000.00"
+
+
+def test_later_email_for_recorded_payment_ignored(snapshot_payload):
+    accounts = account_rows_from_cards(snapshot_payload, NOW)
+    stmts = _alpha(snapshot_payload)
+    stmts[0].update({"status": "partial", "paid_amount": "2000", "payment_refs": "2027-01-03:2000.00"})
+    assert match_payments(stmts, accounts, [_pay("cardbank_late", 2000)], TODAY) == []
 
 
 def test_issuer_fallback_only_when_unique(snapshot_payload):

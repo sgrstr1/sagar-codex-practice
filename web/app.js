@@ -170,10 +170,10 @@ async function run(btn, label, fn) {
 // ---- Forms (one dialog) ----
 function openForm(title, fields, submit = "Save") {
   $("dlgForm").innerHTML = `<h2>${esc(title)}</h2>${fields.map((f) => f.type === "note" ? `<p class="note">${esc(f.text)}</p>`
-    : f.type === "checkbox" ? `<label class="check"><input type="checkbox" name="${f.name}"${f.checked ? " checked" : ""}> ${esc(f.label)}</label>`
+    : f.type === "checkbox" ? `<label class="check"><input type="checkbox" name="${esc(f.name)}"${f.checked ? " checked" : ""}> ${esc(f.label)}</label>`
     : `<label>${esc(f.label)}${
-    f.options ? `<select name="${f.name}">${f.options.map((o) => `<option${o === f.value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`
-    : `<input name="${f.name}" type="${f.type || "text"}" value="${esc(f.value ?? "")}"${f.type === "number" ? ` step="any" min="${f.min ?? 0}"` : ""}${f.max ? ` max="${f.max}"` : ""}${f.required ? " required" : ""}>`}</label>`).join("")}
+    f.options ? `<select name="${esc(f.name)}">${f.options.map((o) => `<option${o === f.value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+    : `<input name="${esc(f.name)}" type="${f.type || "text"}" value="${esc(f.value ?? "")}"${f.type === "number" ? ` step="any" min="${f.min ?? 0}"` : ""}${f.max ? ` max="${f.max}"` : ""}${f.required ? " required" : ""}>`}</label>`).join("")}
     <div class="row"><button type="button" value="cancel" data-close>Cancel</button><button type="submit" class="primary">${esc(submit)}</button></div>`;
   const dlg = $("dlg");
   return new Promise((res) => {

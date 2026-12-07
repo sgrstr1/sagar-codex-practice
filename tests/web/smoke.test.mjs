@@ -264,3 +264,16 @@ test("smoke: overview spending figure", async () => {
   assert.ok(await page.$('main a[href="#spending"]'));
   await page.close();
 });
+
+test("smoke: budgets dialog handles a category name with quotes", async () => {
+  const fix = { ...FIX, Categories: [...CATS, ['Kids "school"', "needs", "", "t"]] };
+  const { page } = await open({ hash: "#spending", fix });
+  await page.click('[data-act="budgets"]');
+  await page.fill('#dlg input[name="Kids \\"school\\""]', "3000");
+  await page.click('#dlg [type="submit"]');
+  await page.waitForFunction(() => window.__calls.some((c) => c.tool === "update_values"));
+  const up = (await calls(page)).find((x) => x.tool === "update_values");
+  assert.equal(up.input.range, `Categories!A${CATS.length + 1}`);
+  assert.equal(up.input.values[0][CATS[0].indexOf("monthly_budget")], 3000);
+  await page.close();
+});

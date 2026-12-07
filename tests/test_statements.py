@@ -1,7 +1,7 @@
 """Tests for importing one statement extraction (synthetic data only)."""
 from finance_core.ids import stable_id
 from finance_core.schema import load_schema
-from finance_core.statements import balance_gap, import_statement, statement_status
+from finance_core.statements import balance_gap, import_statement, statement_status, upi_payee_key
 from finance_core.writes import plan_writes
 
 NOW = "2026-12-07T10:00:00+05:30"
@@ -108,3 +108,128 @@ def test_email_summary_only():
     row = out["Card_Statements"][0]
     assert row["source"] == "email" and row["statement_amount"] == 18796.40 and row["status"] == "due"
     assert out["Transactions"] == [] and out["report"]["balance_checked"] is False
+
+
+# --- Task 3: lines, matching, categorising ----------------------------------------------------
+
+SID = stable_id("cs", "card_a", "2026-12")
+
+
+def txn(txn_id, date, amount, acct="card_a", status="auto", direction="debit"):
+    return {"txn_id": txn_id, "txn_date": date, "amount": amount, "direction": direction, "account_id": acct,
+            "merchant": "X", "category": "Shopping", "source": "gmail", "source_ref": "m" + txn_id,
+            "status": status, "notes": "", "payee_key": "x", "rule_id": "", "statement_ref": ""}
+
+
+def _balanced(ext, lines, bank=False):
+    debits = sum(float(str(l["amount"]).replace("₹", "").replace(",", "")) for l in lines if l["direction"] == "debit")
+    credits = sum(float(str(l["amount"]).replace("₹", "").replace(",", "")) for l in lines if l["direction"] == "credit")
+    closing = credits - debits if bank else debits - credits
+    return ext(lines=lines, opening_balance=0, closing_balance=closing)
+
+
+def run_lines(lines, existing=(), rules=(), files=(), file_id="f1"):
+    ext = _balanced(card_ext, lines)
+    ext["file_id"] = file_id
+    return import_statement(ext, ACCOUNTS, list(existing), [], list(rules), list(files), NOW, TODAY)
+
+
+def run_bank_lines(lines, existing=(), rules=()):
+    return import_statement(_balanced(bank_ext, lines, bank=True), ACCOUNTS, list(existing), [], list(rules), [], NOW, TODAY)
+
+
+def test_line_matches_alert_and_is_not_added():
+    alert = txn("t1", "2026-11-02", "219.0")
+    out = run_lines([line("₹219.00", date="2026-11-04")], existing=[alert])
+    assert out["report"]["matched"] == 1 and out["report"]["added"] == 0
+    assert out["Transactions"] == [{"txn_id": "t1", "statement_ref": SID, "updated_at": NOW}]
+
+
+def test_match_window_edges():
+    assert run_lines([line(219, date="2026-11-05")], existing=[txn("t1", "2026-11-02", 219)])["report"]["matched"] == 1
+    assert run_lines([line(219, date="2026-11-06")], existing=[txn("t1", "2026-11-02", 219)])["report"]["matched"] == 0
+
+
+def test_one_to_one_closest_date():
+    alerts = [txn("t1", "2026-11-01", 100), txn("t2", "2026-11-03", 100)]
+    out = run_lines([line(100, date="2026-11-03"), line(100, date="2026-11-03")], existing=alerts)
+    matched = [r["txn_id"] for r in out["Transactions"] if set(r) == {"txn_id", "statement_ref", "updated_at"}]
+    assert matched == ["t2", "t1"]
+
+
+def test_ignored_wrong_direction_other_account_not_matched():
+    alerts = [txn("a", "2026-11-02", 50, status="ignored"), txn("b", "2026-11-02", 50, direction="credit"),
+              txn("c", "2026-11-02", 50, acct="bank_a")]
+    assert run_lines([line(50, date="2026-11-02")], existing=alerts)["report"]["matched"] == 0
+
+
+def test_alert_already_on_a_statement_not_matched_again():
+    alert = dict(txn("t1", "2026-11-02", 50), statement_ref="cs_old")
+    assert run_lines([line(50)], existing=[alert])["report"]["matched"] == 0
+
+
+def test_identical_lines_get_distinct_ids_and_reimport_is_stable():
+    ls = [line(5, desc="APPLE"), line(5, desc="APPLE")]
+    first = run_lines(ls)
+    assert len({r["txn_id"] for r in first["Transactions"]}) == 2
+    again = run_lines(ls, existing=first["Transactions"], file_id="f2")
+    assert again["report"]["added"] == 0 and again["Transactions"] == []
+
+
+def test_zero_amount_line_dropped():
+    out = run_lines([line(0, desc="REWARD POINTS")])
+    assert out["Transactions"] == [] and out["report"]["zero_lines"] == 1
+
+
+def test_new_line_row_shape():
+    row = run_lines([line(80, desc="Some  Shop  City")])["Transactions"][0]
+    assert row["source"] == "statement" and row["source_ref"].startswith("stmt:")
+    assert row["txn_id"] == stable_id("txn", row["source_ref"]) and row["statement_ref"] == SID
+    assert (row["account_id"], row["amount"], row["direction"], row["txn_date"]) == ("card_a", 80.0, "debit", "2026-11-02")
+    assert row["payee_key"] == "some shop city" and row["merchant"] == "Some  Shop  City"
+
+
+def test_kind_categories():
+    kinds = {"payment": "Card bill payment", "emi_principal": "Loan EMI", "emi_interest": "Fees & interest",
+             "fee": "Fees & interest", "interest": "Fees & interest", "tax": "Fees & interest",
+             "transfer": "Transfer to self", "income": "Income"}
+    for kind, cat in kinds.items():
+        row = run_lines([line(10, kind=kind)])["Transactions"][0]
+        assert (row["category"], row["status"]) == (cat, "auto"), kind
+
+
+def test_rules_then_review_with_suggestion():
+    rules = [{"rule_id": "r1", "match_type": "contains", "pattern": "netflix", "category": "Entertainment", "active": "yes"}]
+    a = run_lines([line(199, desc="NETFLIX DI SI MUMBAI")], rules=rules)["Transactions"][0]
+    assert (a["category"], a["rule_id"], a["status"]) == ("Entertainment", "r1", "auto")
+    b = run_lines([line(80, desc="UNKNOWN SHOP", suggested_category="Shopping")])["Transactions"][0]
+    assert (b["status"], b["notes"], b["category"]) == ("review", "suggested: Shopping", "")
+
+
+def test_bank_upi_payee_key_matches_alert_rules():
+    assert upi_payee_key("UPI/DR/123/john.doe1234@ybl/Payment") == "1234@ybl"
+    assert upi_payee_key("NEFT SALARY") is None
+    rules = [{"rule_id": "r2", "match_type": "payee", "pattern": "1234@ybl", "category": "Groceries", "active": "yes"}]
+    row = run_bank_lines([line(60, desc="UPI/DR/123/john.doe1234@ybl/x")], rules=rules)["Transactions"][0]
+    assert (row["payee_key"], row["category"], row["account_id"]) == ("1234@ybl", "Groceries", "bank_a")
+
+
+def test_emi_purchase_counts_once():
+    out = run_lines([line(5429, desc="EMI SOME MERCHANT"), line(3454, desc="EMI PRIN", kind="emi_principal"),
+                     line(188, desc="EMI INT", kind="emi_interest")])
+    assert [r["category"] for r in out["Transactions"]] == ["", "Loan EMI", "Fees & interest"]
+
+
+def test_report_counts():
+    out = run_lines([line(100), line(50, kind="fee"), line(0)], existing=[txn("t1", "2026-11-02", 100)])
+    r = out["report"]
+    assert (r["lines"], r["zero_lines"], r["matched"], r["added"], r["auto"], r["review"]) == (2, 1, 1, 1, 1, 0)
+    log = out["Statement_Files"][0]
+    assert (log["lines"], log["matched"], log["added"]) == (2, 1, 1)
+
+
+def test_full_reimport_is_noop():
+    ls = [line(100), line(50, kind="fee")]
+    first = run_lines(ls)
+    again = run_lines(ls, existing=first["Transactions"], files=first["Statement_Files"])
+    assert again["report"]["status"] == "already_imported" and again["Transactions"] == []

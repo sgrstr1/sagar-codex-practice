@@ -7,12 +7,75 @@ The deciding happens here, so every import of the same statement gives the same 
 - lines already recorded from a Gmail alert are linked to that row, not added again.
 Nothing here writes to the Sheet; the output goes through `plan-writes`.
 """
+import re
+from datetime import date
+
 from .ids import stable_id
 from .payments import _num
-from .transactions import _find_account
+from .transactions import _find_account, _match_rule, payee_key
 
 BALANCE_TOLERANCE = 1.0  # rupees
+MATCH_DAYS = 3           # posting lag between an alert and the statement line
+AMOUNT_TOLERANCE = 0.01
 CARD_KINDS = ("card", "email")
+# Line kinds whose category is fixed (spec 6.3 step 8). EMI principal repays a purchase already counted
+# in full when it was made, so it is not spending; interest, fees and tax are the cost of borrowing.
+KIND_CATEGORY = {
+    "payment": "Card bill payment",
+    "emi_principal": "Loan EMI",
+    "emi_interest": "Fees & interest",
+    "fee": "Fees & interest",
+    "interest": "Fees & interest",
+    "tax": "Fees & interest",
+    "transfer": "Transfer to self",
+    "income": "Income",
+}
+UPI_ID = re.compile(r"([A-Za-z0-9._-]+)@([A-Za-z][A-Za-z0-9.]*)")
+
+
+def _norm(description) -> str:
+    return " ".join(str(description or "").split()).lower()
+
+
+def line_source_ref(account_id: str, line: dict, n: int) -> str:
+    """Stable per line; `n` counts identical earlier lines in the same file so twins stay two rows."""
+    amount, direction = _num(line.get("amount")), _direction(line)
+    return "stmt:" + stable_id("stl", account_id, line.get("date", ""), f"{amount:.2f}", direction,
+                               _norm(line.get("description")), n)
+
+
+def upi_payee_key(description: str) -> str | None:
+    """A full UPI ID in a bank narration -> the masked form alerts give: 'john.doe1234@ybl' -> '1234@ybl'."""
+    hit = UPI_ID.search(str(description or ""))
+    if not hit:
+        return None
+    return f"{hit.group(1)[-4:]}@{hit.group(2)}".lower()
+
+
+def _direction(line: dict) -> str:
+    return "credit" if str(line.get("direction", "debit")).lower() == "credit" else "debit"
+
+
+def _match_alert(line: dict, account_id: str, candidates: list[dict], used: set) -> dict | None:
+    amount, when = _num(line.get("amount")), date.fromisoformat(str(line["date"]))
+    best = None
+    for row in candidates:
+        if row["txn_id"] in used or row.get("account_id") != account_id:
+            continue
+        if str(row.get("direction", "debit")).lower() != _direction(line):
+            continue
+        try:
+            if abs(_num(row.get("amount")) - amount) > AMOUNT_TOLERANCE:
+                continue
+            days = abs((date.fromisoformat(str(row.get("txn_date"))) - when).days)
+        except ValueError:
+            continue
+        if days > MATCH_DAYS:
+            continue
+        key = (days, str(row["txn_id"]))
+        if best is None or key < best[0]:
+            best = (key, row)
+    return best[1] if best else None
 
 
 def _opt(value) -> float | None:
@@ -117,5 +180,52 @@ def import_statement(extraction: dict, accounts: list[dict], existing: list[dict
             if stored_amount is not None and abs(stored_amount - total) > BALANCE_TOLERANCE:
                 report["amount_mismatch"] = {"stored": stored_amount, "statement": total}
 
+    _import_lines(ext, account_id, statement_id, existing, rules, now, out, report)
     out["Statement_Files"].append(_file_row(ext, account_id, statement_id, report, "", now))
     return {**out, "report": report}
+
+
+def _import_lines(ext: dict, account_id: str, statement_id: str, existing: list[dict], rules: list[dict],
+                  now: str, out: dict, report: dict) -> None:
+    existing_ids = {r.get("txn_id") for r in existing}
+    candidates = [r for r in existing if r.get("source") == "gmail" and r.get("status") != "ignored"
+                  and not str(r.get("statement_ref") or "").strip() and r.get("txn_id")]
+    used: set = set()
+    seen: dict = {}
+    is_bank = str(ext.get("kind")).lower() == "bank"
+    for line in ext.get("lines") or []:
+        amount = _num(line.get("amount"))
+        if amount == 0:
+            report["zero_lines"] += 1
+            continue
+        report["lines"] += 1
+        direction, desc = _direction(line), str(line.get("description", "")).strip()
+        twin = (line.get("date"), f"{amount:.2f}", direction, _norm(desc))
+        n = seen.get(twin, 0)
+        seen[twin] = n + 1
+        source_ref = line_source_ref(account_id, line, n)
+        txn_id = stable_id("txn", source_ref)
+        if txn_id in existing_ids:  # same line from an overlapping statement, or a re-read file
+            continue
+        alert = _match_alert(line, account_id, candidates, used)
+        if alert is not None:
+            used.add(alert["txn_id"])
+            out["Transactions"].append({"txn_id": alert["txn_id"], "statement_ref": statement_id, "updated_at": now})
+            report["matched"] += 1
+            continue
+        key = (upi_payee_key(desc) if is_bank else None) or payee_key("", desc)
+        row = {"txn_id": txn_id, "txn_date": line.get("date", ""), "amount": amount, "direction": direction,
+               "account_id": account_id, "merchant": desc, "category": "", "source": "statement",
+               "source_ref": source_ref, "status": "review", "notes": "", "payee_key": key, "rule_id": "",
+               "statement_ref": statement_id, "updated_at": now}
+        kind = str(line.get("kind", "")).lower()
+        rule = None if kind in KIND_CATEGORY else _match_rule(rules, key, [desc])
+        if kind in KIND_CATEGORY:
+            row.update(category=KIND_CATEGORY[kind], status="auto")
+        elif rule:
+            row.update(category=rule["category"], rule_id=rule.get("rule_id", ""), status="auto")
+        elif str(line.get("suggested_category", "")).strip():
+            row["notes"] = f"suggested: {str(line['suggested_category']).strip()}"
+        report["auto" if row["status"] == "auto" else "review"] += 1
+        report["added"] += 1
+        out["Transactions"].append(row)

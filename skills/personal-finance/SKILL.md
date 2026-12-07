@@ -146,5 +146,15 @@ Google Drive `search_files` with `query: "title = 'Personal Finance (Master)' an
 
 ## What this skill does not do yet
 
-Spending from bank alerts (Transactions), Bills, budgets, tax planning and the website are later
-phases. If asked, say so and answer from INDmoney and the Sheet as far as they go.
+Spending from bank alerts (Transactions), budgets and tax planning are later phases. If asked,
+say so and answer from INDmoney and the Sheet as far as they go.
+
+## The website
+
+The owner also has a private claude.ai page ("Personal Finance") that reads and edits the same
+Sheet: it records card payments (same `payment_refs` fingerprint as `match-payments`, so a payment
+recorded there is not counted again), edits card limits and due days, manages Bills and creates
+their Calendar and Todoist reminders, and adds manual assets (`NetWorth_Snapshots` rows with
+`source` "manual", carried forward until changed). Rows it writes carry `updated_at`; a Sync_Log
+row with `actor` "site" marks each edit. When the skill writes, it never overwrites those owner
+columns (default preserve lists above).

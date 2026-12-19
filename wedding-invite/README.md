@@ -1,6 +1,8 @@
-# आनंद ♥ संध्याराणी — Wedding invitation website
+# Anand & Sandhyarani — Royal wedding invitation website
 
-A single-file, bilingual (Marathi + English) Buddhist wedding invitation.
+Live: https://anand-weds-sandhyarani.vercel.app
+
+A single-file, English-language royal Indian Buddhist wedding invitation: palace-door opening, maroon velvet and gold foil, Mughal arches, a turning mandala, a Sanchi stupa venue illustration, countdown, events, venue links and a WhatsApp RSVP.
 
 | File | Purpose |
 |---|---|
@@ -45,7 +47,7 @@ WhatsApp caches previews, so test with a fresh link (e.g. add `?v=2` at the end)
 
 - `rsvpWhatsApp`: family phone number with country code, digits only (e.g. `9198XXXXXXXX`), so RSVPs reach you directly.
 - `venue.mapsUrl`: paste the exact Google Maps share link of Eagle Lawns.
-- `photos`: add `{ src: "photos/1.jpg", caption: { mr: "...", en: "..." } }` entries and put the images in a `photos/` folder.
 - `musicSrc`: optional MP3 next to `index.html` (use music you have the rights to). Empty = built-in synthesised bansuri + tanpura.
+- `musicOnOpen`: set to `false` if music should not start when guests open the doors.
 - `events[].dress`: add a dress code if the family decides one.
 - `vinit` / `swagat`: the card's family lists continue beyond the photo; add the remaining names.

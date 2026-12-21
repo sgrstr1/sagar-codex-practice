@@ -73,9 +73,18 @@ def build_header(logo_path: Path | None) -> Image.Image:
     d = ImageDraw.Draw(card)
     d.rounded_rectangle((0, 0, card_w - 1, card_h - 1), radius=24, fill=(255, 255, 255, 240))
     if logo_path and logo_path.exists():
+        # The official logo is white artwork on transparency, made for a brand-blue
+        # background, so place it edge-to-edge on a blue card with rounded corners.
         logo = Image.open(logo_path).convert("RGBA")
-        logo.thumbnail((card_w - 50, card_h - 34), Image.LANCZOS)
-        card.alpha_composite(logo, ((card_w - logo.width) // 2, (card_h - logo.height) // 2))
+        lw = 400
+        lh = round(logo.height * lw / logo.width)
+        logo = logo.resize((lw, lh), Image.LANCZOS)
+        card = Image.new("RGBA", (lw, lh), (0, 47, 108, 255))
+        card.alpha_composite(logo)
+        mask = Image.new("L", (lw, lh), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, lw - 1, lh - 1), radius=18, fill=255)
+        card.putalpha(mask)
+        return card
     else:
         d.rounded_rectangle((20, 16, card_w - 21, card_h - 17), radius=14,
                             outline=(0, 82, 155), width=3)

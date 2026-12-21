@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:04,480
+Namaskar, main Vanya, Bajaj Finance ki virtual assistant.
+
+2
+00:00:04,520 --> 00:00:09,600
+Humne aapse call ke through sampark karne ki koshish ki, lekin aapse baat nahi ho paayi.
+
+3
+00:00:09,640 --> 00:00:15,360
+Yeh call aapki pending EMI ke sambandh mein tha, jiska payment abhi tak receive nahi hua hai.
+
+4
+00:00:15,440 --> 00:00:21,040
+Aapse request hai ki bina kisi aur delay ke apni pending EMI ka payment complete karein.
+
+5
+00:00:21,120 --> 00:00:25,120
+Aap Bajaj Finserv App ke through aasani se payment kar sakte hain.
+
+6
+00:00:25,200 --> 00:00:26,500
+Dhanyavaad!

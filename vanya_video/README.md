@@ -24,3 +24,10 @@ python3 compose.py --logo official_logo.png --avatar vanya_lipsync.mp4
 
 ## Script as spoken (Devanagari sent to TTS)
 Typo fixed: "sampark **kame**" → "sampark **karne**".
+
+## HeyGen version (talking head)
+- `out/vanya_emi_reminder_heygen.mp4`: HeyGen lip-sync of `assets/portrait.png` to the ElevenLabs Hindi voice, with the logo and captions added by `compose.py`
+- `out/vanya_emi_reminder.srt`: separate subtitle file
+- `assets/bajaj_logo.png`: logo from bajajfinserv.in (white artwork, so it sits on a brand-blue card)
+- The HeyGen Free plan renders at 720p with a HeyGen watermark. A paid plan removes it: render again, then run
+  `python3 compose.py --avatar heygen.mp4 --audio heygen.mp4 --logo assets/bajaj_logo.png --out out/final.mp4`

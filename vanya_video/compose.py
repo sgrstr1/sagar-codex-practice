@@ -9,6 +9,9 @@ Inputs  : assets/portrait.png (AI-generated, fictional person)
                         a paid ElevenLabs plan); replaces the still portrait
 Output  : out/vanya_emi_reminder.mp4  (720x1280, 25 fps, H.264 + AAC)
 
+          --captions <srt> optional subtitle file with timings for a different
+                        audio track (e.g. the Canva-generated voice)
+
 Usage   : python3 compose.py --logo path/to/official_logo.png
 """
 import argparse
@@ -121,6 +124,21 @@ def name_tag() -> Image.Image:
     return tag
 
 
+def load_srt(path: Path) -> list[tuple[float, float, str]]:
+    """Parse a simple SRT file into (start_s, end_s, text) cues."""
+    def secs(ts: str) -> float:
+        h, m, rest = ts.strip().split(":")
+        sec, ms = rest.split(",")
+        return int(h) * 3600 + int(m) * 60 + int(sec) + int(ms) / 1000
+
+    cues = []
+    for block in path.read_text(encoding="utf-8").strip().split("\n\n"):
+        lines = block.strip().splitlines()
+        start, end = lines[1].split("-->")
+        cues.append((secs(start), secs(end), " ".join(lines[2:])))
+    return cues
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--logo", type=Path, default=None)
@@ -128,6 +146,8 @@ def main():
                     help="optional lip-synced MP4 to use instead of the still portrait")
     ap.add_argument("--audio", type=Path, default=ROOT / "assets/voice_take2.mp3")
     ap.add_argument("--out", type=Path, default=ROOT / "out/vanya_emi_reminder.mp4")
+    ap.add_argument("--captions", type=Path, default=None,
+                    help="optional .srt file whose cues replace the built-in CAPTIONS timings")
     args = ap.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
 
@@ -136,7 +156,8 @@ def main():
 
     header = build_header(args.logo)
     tag = name_tag()
-    panels = [(s, e, caption_panel(t)) for s, e, t in CAPTIONS]
+    cues = load_srt(args.captions) if args.captions else CAPTIONS
+    panels = [(s, e, caption_panel(t)) for s, e, t in cues]
     portrait = Image.open(ROOT / "assets/portrait.png").convert("RGB").resize((W, H), Image.LANCZOS)
 
     # Optional avatar video: decode frames through ffmpeg.
